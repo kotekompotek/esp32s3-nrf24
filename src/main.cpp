@@ -11,7 +11,7 @@ static uint8_t address[5] = {0xe7, 0xe7, 0xe7, 0xe7, 0xe7};
 
 static void help()
 {
-	Serial.print("info | details | stats | level | gain N | step N (raw power step) | spectrum [passes] | scan (RF24 way, RPD)\n"
+	Serial.print("info | details | stats | level | gain N | step N (raw power step) | spectrum [passes] | occupancy [s] (live band, RPD) | scan (RF24 way, RPD)\n"
 		"ch N | rate 1|2|250 | pa 0..3 | addr E7E7E7E7E7 (as on the air) | ack 0|1 | dpl 0|1 | size N | retries D N\n"
 		"tx TEXT [xN] | rx [seconds]\n"
 		"ble rx [s] [37|38|39] | ble tx [s] [deviation Hz] [step]   BLE adverts through the nRF24 receiver and modulator\n"
@@ -285,6 +285,26 @@ static void spectrum(int passes)
 	Serial.print("\n(channel:dB below full scale)\n");
 }
 
+/* A live occupancy band like Bruce's NRF Spectrum (nrf_spectrum): all 126 channels, the busiest highlighted, for `seconds`. Receive only. */
+static void occupancy(int seconds)
+{
+	static uint8_t busy[126];
+	uint16_t rms[126];
+	static const char *bar = " .:-=+*#%@";
+
+	nrf_radio_stop();
+	for (uint32_t t = millis(); millis() - t < (uint32_t)seconds * 1000 && !Serial.available();) {
+		if (nrf_radio_rpd(busy, rms, 0)) { Serial.println("occupancy: radio busy or error"); return; }
+		int top = 0;
+		for (int i = 1; i < 126; i++) if (busy[i] > busy[top]) top = i;
+		char line[127];
+		for (int i = 0; i < 126; i++) line[i] = bar[busy[i] * 9 / 255];
+		line[126] = 0;
+		Serial.printf("%s\n  busiest ch %d (%.3f GHz) %d%%, relative to the noise floor; 2400 MHz at the left\n", line, top, 2.400f + top * 0.001f, busy[top] * 100 / 255);
+		delay(120);
+	}
+}
+
 /* as RF24's scanner example */
 static void scan()
 {
@@ -319,6 +339,7 @@ static void run(String l)
 	else if (a == "scan") scan();
 	else if (a == "level") { nrf_radio_channel(radio.getChannel()); float f; int p; const int rc = nrf_radio_level(&f, &p); Serial.printf("level: rc %d rms %.1f peak %d of 512\n", rc, f, p); }
 	else if (a == "spectrum") spectrum(v ? v : 20);
+	else if (a == "occupancy") occupancy(v ? v : 5);
 	else if (a == "addr") {
 		if (r.length() == 10) for (int i = 0; i < 5; i++) address[4 - i] = strtoul(r.substring(i * 2, i * 2 + 2).c_str(), nullptr, 16);
 		Serial.printf("address on the air: %02X%02X%02X%02X%02X\n", address[4], address[3], address[2], address[1], address[0]);

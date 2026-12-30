@@ -54,6 +54,8 @@ int nrf_radio_answer(uint32_t dev_hz, const uint8_t *bits, size_t n, uint32_t af
 uint32_t nrf_radio_heard_us(void);     /* grows while the receiver runs */
 uint16_t nrf_radio_peak(void);         /* largest level since nrf_radio_listen(), LSB at the ADC */
 int nrf_radio_spectrum(float db[126], int passes);   /* 1 MHz steps from 2400 MHz, dB below full scale */
+/* Occupancy of all 126 channels like the nRF24's RPD; busy[] is kept as a running average between calls. Receive only. */
+int nrf_radio_rpd(uint8_t busy[126], uint16_t *rms_out, int floor_lsb);
 int nrf_radio_level(float *rms, int *peak);
 void nrf_radio_squelch(bool on);        /* off: every sample goes to the demodulator, for tests */
 void nrf_radio_stats(struct nrf_stats *s, bool clear);

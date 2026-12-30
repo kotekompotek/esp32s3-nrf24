@@ -702,6 +702,51 @@ int nrf_radio_level(float *rms, int *peak)
 	return 0;
 }
 
+/* A fast occupancy sweep like the nRF24's RPD, for all 126 channels. For each one the receiver sits on it for a moment and the in-band power
+ * is measured; busy[ch] is an exponential average (0..255) that rises on energy and decays without it, so a live view reads as a band. floor_lsb:
+ * the amplitude that counts as a signal (0: an adaptive floor from the quietest channels). rms_out, if not NULL, gets the raw per-channel level.
+ * Passive: receive only, nothing is sent. */
+int nrf_radio_rpd(uint8_t busy[126], uint16_t *rms_out, int floor_lsb)
+{
+	enum { WORDS = 400 };          /* 10 us at 40 MS/s per channel: a whole sweep is about 2 ms of air plus tuning */
+	uint16_t rms[126];
+	const uint32_t *raw;
+	int rc = 0;
+
+	nrf_radio_stop();
+	rc = acquire(SEND_WAIT_MS);
+	if (rc) return rc;
+	s3r_set_rx_filter(FILTER);
+	for (int ch = 0; ch < 126 && !rc; ch++) {
+		double p = 0, mi = 0, mq = 0;
+		rc = s3r_tune(2400u + ch);          /* the LO on the channel: on-channel energy sits around DC */
+		if (!rc) rc = s3r_rx_mode();
+		if (!rc) rc = s3r_capture(40, WORDS, &raw);
+		if (rc) break;
+		for (int i = 64; i < WORDS; i++) { const int I = raw_i(raw[i]), Q = raw_q(raw[i]); p += (double)I * I + (double)Q * Q; mi += I; mq += Q; }
+		const double n = WORDS - 64;
+		const double v = p / n - (mi / n) * (mi / n) - (mq / n) * (mq / n);
+		rms[ch] = (uint16_t)(v > 0 ? sqrt(v) : 0);
+	}
+	s3r_set_rx_filter(FILTER);
+	nrf_share_give();
+	if (rc) return rc;
+
+	int floor = floor_lsb;
+	if (floor <= 0) {                        /* the sixteenth-quietest channel plus a margin */
+		uint16_t sorted[126];
+		memcpy(sorted, rms, sizeof(sorted));
+		for (int i = 0; i < 126; i++) for (int j = i + 1; j < 126; j++) if (sorted[j] < sorted[i]) { uint16_t t = sorted[i]; sorted[i] = sorted[j]; sorted[j] = t; }
+		floor = sorted[16] + sorted[16] / 2 + 2;
+	}
+	for (int ch = 0; ch < 126; ch++) {
+		const uint8_t hit = rms[ch] > floor ? 255u : 0u;
+		busy[ch] = (uint8_t)((busy[ch] * 3u + hit) / 4u);   /* the same running average as the nRF24 scanner */
+		if (rms_out) rms_out[ch] = rms[ch];
+	}
+	return 0;
+}
+
 int nrf_radio_spectrum(float db[126], int passes)
 {
 	enum { N = 40, SPAN = 14, WORDS = 4096 };    /* 40 points at 40 MS/s: 1 MHz bins */
