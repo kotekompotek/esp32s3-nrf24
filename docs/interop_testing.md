@@ -26,6 +26,38 @@ width, CRC, and address.
 What to look for: lost frames, CRC failures, wrong lengths, ACK timeouts. The most
 likely weak spots are the ACK turnaround at 2 Mbps and 250 kbps sensitivity.
 
+## Sniffing one of your own 2.4 GHz devices
+
+No nRF24 module needed: a 2.4 GHz mouse or a toy quadcopter remote is a real
+over-the-air transmitter you can receive. This is the first test loopback cannot
+do -- the receive chain against real hardware. Receive only, nothing is sent; use
+it on your own devices. Flash `pio run -e console -t upload` and open the monitor.
+
+1. Find the channel (works for any protocol):
+   - Make the device transmit: move the mouse continuously, or switch on the quad's
+     remote so it binds and sends without pause.
+   - `occupancy 20` -- the bar that rises only while the device transmits is it. A
+     quad remote is continuous and easy; a mouse is bursty, so keep moving it.
+   - Seeing it here already proves the radio receives real 2.4 GHz energy.
+
+2. Catch raw packets (standard nRF24 framing only):
+   - `hunt 1`, then `hunt 2` -- sweep 0..83 at 1 Mbit/s then 2 Mbit/s and report where
+     packets land (`hunt 250` for 250 kbit/s).
+   - On the busiest channel: `sniff <ch> 1 55aa`. The `55aa` keys on the preamble, so
+     it catches the start of any frame; with no CRC there is junk between real packets.
+     Look for lines that repeat with the same length and the same leading bytes.
+   - Those repeating leading bytes are the device's address. Re-run keyed on them for a
+     clean capture: `sniff <ch> 1 <hi><lo>` with the first two address bytes.
+
+Reading the result:
+   - Packets decode cleanly -> the receive chain works against real hardware.
+   - Energy on `occupancy` but no packets -> the device is not nRF24-framed (an XN297
+     chip, common in toy quads, scrambles the preamble and address) or it hops faster
+     than one channel catches; the front end still saw it.
+
+This never transmits, so it cannot test our transmitter against real hardware -- that
+still needs a real nRF24 we drive, or a second ESP32-S3.
+
 ## Two ESP32-S3 boards
 
 Both run `direct` (or `console`), one `startListening()`, the other `send()`.

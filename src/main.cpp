@@ -14,6 +14,7 @@ static void help()
 	Serial.print("info | details | stats | level | gain N | step N (raw power step) | spectrum [passes] | occupancy [s] (live band, RPD) | scan (RF24 way, RPD)\n"
 		"ch N | rate 1|2|250 | pa 0..3 | addr E7E7E7E7E7 (as on the air) | ack 0|1 | dpl 0|1 | size N | retries D N\n"
 		"tx TEXT [xN] | rx [seconds]\n"
+		"sniff CH [rate] [SYNC4hex] (promiscuous raw capture, CRC off) | hunt [rate] [SYNC4hex] (find the active channel)\n"
 		"ble rx [s] [37|38|39] | ble tx [s] [deviation Hz] [step]   BLE adverts through the nRF24 receiver and modulator\n"
 		"ble scan [s] [us] [step]   active scan: SCAN_REQ [us] behind an advert (150); counts the answers; step -1: sends none\n"
 		"ble ping [s] [deviation Hz] [step]   scannable adverts; counts the SCAN_REQ answers of an active scanner\n"
@@ -317,6 +318,66 @@ static void scan()
 	radio.setAutoAck(true);
 }
 
+/* ---- promiscuous nRF24 capture: 2-byte sync, no CRC, dynamic length; catches any nRF24-framed packet whose first two
+ *      address bytes match `sync`. For reverse-engineering your OWN 2.4 GHz devices (mouse, quadcopter remote). Receive only. ---- */
+static QueueHandle_t sniff_q;
+static int sniff_in(void *, const nrf_pkt *p, uint8_t *) { if (sniff_q) xQueueSend(sniff_q, p, 0); return -1; }
+
+static void sniff_cfg(nrf_cfg &c, int rate, const uint8_t sync[2])
+{
+	c = {};
+	c.rate = rate == 2 ? NRF_2MBPS : rate == 250 ? NRF_250KBPS : NRF_1MBPS;
+	c.aw = 2; c.crc = 0; c.pipes = 1; c.dpl = 63;
+	c.addr[0][0] = sync[0]; c.addr[0][1] = sync[1];
+}
+
+static void sniff(uint8_t ch, int rate, const uint8_t sync[2], uint32_t ms)
+{
+	if (!sniff_q) sniff_q = xQueueCreate(64, sizeof(nrf_pkt));
+	nrf_radio_stop();
+	nrf_radio_on_receive(sniff_in, nullptr, nullptr);
+	nrf_cfg c; sniff_cfg(c, rate, sync);
+	if (nrf_radio_channel(ch) || nrf_radio_listen(&c)) { Serial.println("sniff: radio busy"); nrf_radio_stop(); VirtualNRF24.restore(); return; }
+	Serial.printf("sniff ch %u (%.3f GHz) %s, sync %02X%02X, CRC off -- move/power the device...\n",
+		ch, 2.400f + ch * 0.001f, rate == 2 ? "2M" : rate == 250 ? "250k" : "1M", sync[0], sync[1]);
+	uint32_t n = 0;
+	for (uint32_t t = millis(); millis() - t < ms && !key();) {
+		nrf_pkt p;
+		if (xQueueReceive(sniff_q, &p, 5) != pdTRUE) continue;
+		if (n++ < 200) {
+			Serial.printf("  lvl %4lu off %+6ld len %2u: ", (unsigned long)p.amp, (long)p.cfo_hz, p.len);
+			for (int i = 0; i < p.len; i++) Serial.printf("%02x", p.data[i]);
+			Serial.println();
+		}
+	}
+	nrf_radio_stop();
+	VirtualNRF24.restore();
+	Serial.printf("sniff ch %u: %lu packets, peak level %u\n", ch, n, nrf_radio_peak());
+}
+
+/* Sweep 0..83 (the band) at one rate, dwell briefly, report where packets land -- find the device's channel. */
+static void hunt(int rate, const uint8_t sync[2])
+{
+	if (!sniff_q) sniff_q = xQueueCreate(64, sizeof(nrf_pkt));
+	nrf_radio_stop();
+	nrf_radio_on_receive(sniff_in, nullptr, nullptr);
+	Serial.printf("hunt %s, sync %02X%02X: sweeping ch 0..83, keep the device transmitting...\n", rate == 2 ? "2M" : rate == 250 ? "250k" : "1M", sync[0], sync[1]);
+	uint32_t best = 0; int best_ch = -1;
+	for (int ch = 0; ch <= 83 && !key(); ch++) {
+		nrf_cfg c; sniff_cfg(c, rate, sync);
+		if (nrf_radio_channel(ch) || nrf_radio_listen(&c)) continue;
+		uint32_t n = 0;
+		for (uint32_t t = millis(); millis() - t < 150;) { nrf_pkt p; if (xQueueReceive(sniff_q, &p, 5) == pdTRUE) n++; }
+		const uint16_t pk = nrf_radio_peak();
+		nrf_radio_stop();
+		if (n) Serial.printf("  ch %2d: %lu packets, peak %u\n", ch, n, pk);
+		if (n > best) { best = n; best_ch = ch; }
+	}
+	VirtualNRF24.restore();
+	if (best_ch >= 0) Serial.printf("hunt: busiest ch %d with %lu packets -- try: sniff %d %s\n", best_ch, best, best_ch, rate == 2 ? "2" : rate == 250 ? "250" : "1");
+	else Serial.println("hunt: no packets on any channel (wrong rate/sync, hopping, or not nRF24 framing) -- try the other rate, or occupancy to see raw energy");
+}
+
 static void run(String l)
 {
 	l.trim();
@@ -340,6 +401,8 @@ static void run(String l)
 	else if (a == "level") { nrf_radio_channel(radio.getChannel()); float f; int p; const int rc = nrf_radio_level(&f, &p); Serial.printf("level: rc %d rms %.1f peak %d of 512\n", rc, f, p); }
 	else if (a == "spectrum") spectrum(v ? v : 20);
 	else if (a == "occupancy") occupancy(v ? v : 5);
+	else if (a == "sniff") { int ch = 76, rt = 1; char sh[8] = "55aa"; sscanf(r.c_str(), "%d %d %7s", &ch, &rt, sh); unsigned s0 = 0x55, s1 = 0xaa; sscanf(sh, "%2x%2x", &s0, &s1); const uint8_t sy[2] = {(uint8_t)s0, (uint8_t)s1}; sniff((uint8_t)ch, rt, sy, 15000); }
+	else if (a == "hunt") { int rt = v ? v : 1; char sh[8] = "55aa"; sscanf(r.c_str(), "%*d %7s", sh); if (r.indexOf(' ') < 0 && r.length() && !r.toInt()) r.toCharArray(sh, 8); unsigned s0 = 0x55, s1 = 0xaa; sscanf(sh, "%2x%2x", &s0, &s1); const uint8_t sy[2] = {(uint8_t)s0, (uint8_t)s1}; hunt(rt, sy); }
 	else if (a == "addr") {
 		if (r.length() == 10) for (int i = 0; i < 5; i++) address[4 - i] = strtoul(r.substring(i * 2, i * 2 + 2).c_str(), nullptr, 16);
 		Serial.printf("address on the air: %02X%02X%02X%02X%02X\n", address[4], address[3], address[2], address[1], address[0]);
