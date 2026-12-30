@@ -833,4 +833,5 @@ void nrf_radio_stats(struct nrf_stats *s, bool clear)
 	if (clear) { const uint32_t o = st.overruns; memset(&st, 0, sizeof(st)); st.overruns = o; demod.good = demod.bad = 0; }
 }
 
+bool nrf_radio_burst(struct nrf_burst *b, uint16_t thr) { return nrf_demod_burst(&demod, b, (uint16_t)(thr * (demod.cfg.rate == NRF_250KBPS ? 8 : 4))); }
 void nrf_radio_squelch(bool on) { gate_off = !on; }

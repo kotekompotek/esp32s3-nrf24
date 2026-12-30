@@ -42,6 +42,7 @@ struct nrf_cfg {
 	uint8_t pipes;               /* enabled pipes, bit mask */
 	uint8_t addr[NRF_PIPES][5];  /* as in the registers: [0] is the LSByte, sent last */
 	uint8_t ble_ch;              /* BLE channel index (37..39) for the whitening */
+	bool any;                    /* raw capture: aw 4, pipe 1 only, plain frame, no CRC. The address's LSByte may be anything and comes as data[0] */
 };
 
 struct nrf_pkt {
@@ -137,6 +138,17 @@ void nrf_demod_tail(struct nrf_demod *d, const int16_t *iq, size_t n);
 bool nrf_demod_frame(struct nrf_demod *d, nrf_pkt_fn_t fn, void *user);
 /* Both, for one thread. */
 void nrf_demod_run(struct nrf_demod *d, const int16_t *iq, size_t n, nrf_pkt_fn_t fn, void *user);
+
+/* Any transmission louder than thr (in units of peak), whatever its framing: its bits, cut out of the ring. Zeroed before the first call;
+ * to be called more often than every half ring. True: one more. A steady level (low close to high) tells FSK from Wi-Fi. */
+struct nrf_burst {
+	uint32_t at, from;           /* the next sample to look at; where the burst began */
+	uint16_t low, high, last;    /* its levels, without the edges */
+	bool in, late;
+	uint16_t n;                  /* bits, a few from before the start and behind the end among them */
+	uint8_t bits[128];           /* MSB first */
+};
+bool nrf_demod_burst(const struct nrf_demod *d, struct nrf_burst *b, uint16_t thr);
 
 uint16_t nrf_crc_bits(const uint8_t *bits, size_t n, uint8_t bytes);
 

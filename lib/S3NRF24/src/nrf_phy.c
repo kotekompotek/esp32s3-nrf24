@@ -302,7 +302,7 @@ void nrf_demod_init(struct nrf_demod *d, const struct nrf_cfg *cfg)
 /* Short addresses: is the sync word's last byte one of pipes 1-5? */
 NRF_FAST static bool known(const struct nrf_demod *d, uint32_t r)
 {
-	if (d->mask == 0xffffffffu) return true;
+	if (d->mask == 0xffffffffu || d->cfg.any) return true;
 	for (int i = 1; i < NRF_PIPES; i++) if ((d->cfg.pipes >> i & 1) && d->cfg.addr[i][0] == (uint8_t)r) return true;
 	return false;
 }
@@ -407,13 +407,13 @@ NRF_FAST static bool finish(struct nrf_demod *d, struct nrf_pkt *p, int way)
 		p->len = (uint8_t)((d->need - 24) / 8);
 		for (int i = 0; i < p->len; i++) for (int k = 0; k < 8; k++) p->data[i] |= (uint8_t)(b[32 + i * 8 + k] << k);
 	} else {
-		const uint32_t a0 = c->aw == 3 ? 8 : c->aw == 2 ? 16 : 0, addr_end = a0 + c->aw * 8u, body = addr_end + (c->frame == NRF_FRAME_ESB ? 9 : 0);
+		const uint32_t a0 = c->aw == 3 ? 8 : c->aw == 2 ? 16 : 0, addr_end = a0 + c->aw * 8u, body = addr_end + (c->frame == NRF_FRAME_ESB ? 9 : 0) - (c->any ? 8 : 0);
 		const uint32_t total = 32 + d->need, crc_at = total - c->crc * 8u;
 		const uint8_t lsb = (uint8_t)take(b + addr_end - 8, 8);
 		int pipe = -1;
 
 		if (d->group == 0) pipe = c->addr[0][0] == lsb ? 0 : -1;
-		else for (int i = 1; i < NRF_PIPES; i++) if ((c->pipes >> i & 1) && c->addr[i][0] == lsb) { pipe = i; break; }
+		else for (int i = 1; i < NRF_PIPES; i++) if ((c->pipes >> i & 1) && (c->any || c->addr[i][0] == lsb)) { pipe = i; break; }
 		if (pipe < 0) return false;
 		if (c->crc && (way ? nrf_crc_bits(b + a0, crc_at - a0, c->crc) != take(b + crc_at, c->crc * 8) : d->crc != 0)) return false;
 		p->pipe = (uint8_t)pipe;
@@ -467,7 +467,7 @@ NRF_FAST static int32_t frame_bits(struct nrf_demod *d)
 	if (have < (uint32_t)rest + (c->frame == NRF_FRAME_ESB ? 9 : 0) + 1) return 0;
 	if (rest) for (int i = 0; i < 8; i++) lsb = (uint8_t)(lsb << 1 | hard(d, i, true));
 	if (d->group == 0) pipe = c->addr[0][0] == lsb ? 0 : -1;
-	else for (int i = 1; i < NRF_PIPES; i++) if ((c->pipes >> i & 1) && c->addr[i][0] == lsb) { pipe = i; break; }
+	else for (int i = 1; i < NRF_PIPES; i++) if ((c->pipes >> i & 1) && (c->any || c->addr[i][0] == lsb)) { pipe = i; break; }
 	if (pipe < 0) return -1;
 	len = c->plen[pipe];
 	if (c->frame == NRF_FRAME_ESB) {
@@ -744,4 +744,54 @@ void nrf_demod_run(struct nrf_demod *d, const int16_t *iq, size_t n, nrf_pkt_fn_
 		iq += 2 * part;
 		n -= part;
 	}
+}
+
+static void cut_out(const struct nrf_demod *d, struct nrf_burst *b, uint32_t from, uint32_t to)
+{
+	const uint32_t sps = d->sps == 2 ? 2 : 4;
+	uint32_t best = 0;
+	uint64_t widest = 0;
+
+	for (uint32_t p = 0; p < sps; p++) {
+		uint64_t sum = 0;
+		for (uint32_t k = from + p; (int32_t)(to - k) > 0; k += sps) { const int32_t v = d->m[k & RM]; sum += (uint32_t)(v < 0 ? -v : v); }
+		if (sum > widest) { widest = sum; best = p; }
+	}
+	memset(b->bits, 0, sizeof(b->bits));
+	b->n = 0;
+	for (uint32_t k = from + best; (int32_t)(to - k) > 0 && b->n < sizeof(b->bits) * 8; k += sps, b->n++) {
+		const int64_t e = (int64_t)d->m[(k + sps) & RM] + d->m[(k - sps) & RM] - 4 * (int64_t)d->m[k & RM];
+		if (e < 0) b->bits[b->n / 8] |= (uint8_t)(0x80u >> (b->n % 8));
+	}
+}
+
+bool nrf_demod_burst(const struct nrf_demod *d, struct nrf_burst *b, uint16_t thr)
+{
+	const uint32_t n = __atomic_load_n(&d->n, __ATOMIC_ACQUIRE), sps = d->sps == 2 ? 2 : 4;
+
+	if (n - b->at > NRF_RING - 512) { b->at = n & ~15u; b->in = b->late = false; }   /* the first call, or too slow */
+	for (; n - b->at >= 32 && n - b->at < NRF_RING; b->at += 16) {
+		const uint16_t a = d->amp[(b->at & RM) / 16];
+		if (!b->in) {
+			if (a < thr) { b->late = false; continue; }
+			if (b->late) continue;                    /* the rest of one that was too long */
+			b->in = true;
+			b->from = b->at;
+			b->low = 0xffff;
+			b->high = b->last = 0;
+			continue;
+		}
+		if (a >= thr && b->at - b->from < 3000) {
+			if (b->last) { if (b->last < b->low) b->low = b->last; if (b->last > b->high) b->high = b->last; }
+			b->last = a;
+			continue;
+		}
+		b->in = false;
+		b->late = a >= thr;
+		if (b->late || b->at - b->from < 40 * sps || b->low > b->high) continue;
+		cut_out(d, b, b->from - 24, b->at + 8);
+		b->at += 16;
+		return true;
+	}
+	return false;
 }

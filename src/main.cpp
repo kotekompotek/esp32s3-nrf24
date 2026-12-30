@@ -6,6 +6,7 @@
 #include <VirtualNRF24.h>
 #include <s3_radio.h>
 #include <errno.h>
+#include "xn297.h"
 
 static RF24 radio(VNRF24_CE, VNRF24_CSN);
 static uint8_t address[5] = {0xe7, 0xe7, 0xe7, 0xe7, 0xe7};
@@ -15,7 +16,9 @@ static void help()
 	Serial.print("info | details | stats | level | gain N | step N (raw power step) | spectrum [passes] | occupancy [s] (live band, RPD) | scan (RF24 way, RPD)\n"
 		"ch N | rate 1|2|250 | pa 0..3 | addr E7E7E7E7E7 (as on the air) | ack 0|1 | dpl 0|1 | size N | retries D N\n"
 		"tx TEXT [xN] | rx [seconds]\n"
-		"sniff CH [rate] [SYNC4hex] (promiscuous raw capture, CRC off) | hunt [rate] [SYNC4hex] (find the active channel)\n"
+		"sniff CH [rate] [SYNC4hex] | hunt [rate] [SYNC4hex]   senders in the 2-byte address mode only; for unknown devices: burst\n"
+		"xn297 CH|all [rate] [ms per channel]   frames of XN297 devices, checked by their CRC | squelch 0|1\n"
+		"burst CH|all [rate] [ms per channel] [level]   raw bits of every steady transmission, for tools/bursts.py\n"
 		"tone CH [ms] (bounded in-band carrier for power/frequency measurement & xtal calibration, ch 1..82, <=5000 ms)\n"
 		"ble rx [s] [37|38|39] | ble tx [s] [deviation Hz] [step]   BLE adverts through the nRF24 receiver and modulator\n"
 		"ble scan [s] [us] [step]   active scan: SCAN_REQ [us] behind an advert (150); counts the answers; step -1: sends none\n"
@@ -320,8 +323,8 @@ static void scan()
 	radio.setAutoAck(true);
 }
 
-/* ---- promiscuous nRF24 capture: 2-byte sync, no CRC, dynamic length; catches any nRF24-framed packet whose first two
- *      address bytes match `sync`. For reverse-engineering your OWN 2.4 GHz devices (mouse, quadcopter remote). Receive only. ---- */
+/* ---- 2-byte sync, no CRC, dynamic length. Hears only senders in the same 2-byte mode: an ordinary nRF24 sends one preamble byte and a
+ *      3-5 byte address, which the 32-bit sync word (two of preamble, two of address) does not match. Receive only. ---- */
 static QueueHandle_t sniff_q;
 static int sniff_in(void *, const nrf_pkt *p, uint8_t *) { if (sniff_q) xQueueSend(sniff_q, p, 0); return -1; }
 
@@ -355,6 +358,82 @@ static void sniff(uint8_t ch, int rate, const uint8_t sync[2], uint32_t ms)
 	nrf_radio_stop();
 	VirtualNRF24.restore();
 	Serial.printf("sniff ch %u: %lu packets, peak level %u\n", ch, n, nrf_radio_peak());
+}
+
+/* ---- XN297 receiver for your OWN devices. The chip starts its frames with the 28 bits C710F55; the demodulator looks for the last
+ *      24 of them and takes whatever follows (nrf_cfg.any), xn297_decode() finds the length by the CRC. ch < 0: all channels in turn. ---- */
+static void xn297(int ch, int rate, uint32_t ms)
+{
+	if (!sniff_q) sniff_q = xQueueCreate(64, sizeof(nrf_pkt));
+	const int from = ch < 0 ? 1 : ch, to = ch < 0 ? 83 : ch;
+	uint32_t starts = 0, good = 0;
+	Serial.printf("xn297 %s, ch %d..%d, %lu ms each\n", rate == 2 ? "2M" : rate == 250 ? "250k" : "1M", from, to, (unsigned long)ms);
+	for (int c0 = from; c0 <= to; c0++) {
+		nrf_cfg c = {};
+		c.rate = rate == 250 ? NRF_250KBPS : rate == 2 ? NRF_2MBPS : NRF_1MBPS;
+		c.frame = NRF_FRAME_SB; c.aw = 4; c.pipes = 2; c.plen[1] = 32; c.any = true;
+		c.addr[1][3] = 0x71; c.addr[1][2] = 0x0f; c.addr[1][1] = 0x55;
+		nrf_radio_stop();
+		xQueueReset(sniff_q);
+		nrf_radio_on_receive(sniff_in, nullptr, nullptr);
+		if (nrf_radio_channel(c0) || nrf_radio_listen(&c)) { Serial.println("xn297: radio busy"); break; }
+		bool quit = false;
+		for (uint32_t t = millis(); millis() - t < ms && !(quit = key());) {
+			nrf_pkt p; xn297_frame f;
+			if (xQueueReceive(sniff_q, &p, 5) != pdTRUE) continue;
+			starts++;
+			if (!xn297_decode(p.data, p.len, &f)) continue;
+			if (good++ >= 200) continue;
+			Serial.printf("  ch %2d lvl %4lu off %+6ld %s%s %3u bits: ", c0, (unsigned long)p.amp, (long)p.cfo_hz, f.scrambled ? "scr" : "plain", f.enhanced ? " enh" : "", f.bits);
+			for (int i = 0; i < (f.bits + 7) / 8; i++) Serial.printf("%02x", f.data[i]);
+			Serial.println();
+		}
+		if (quit) break;
+	}
+	nrf_radio_stop();
+	VirtualNRF24.restore();
+	Serial.printf("xn297 done: %lu starts, %lu with a good CRC (1 start in 600 passes by chance: look for repeats)\n", (unsigned long)starts, (unsigned long)good);
+}
+
+/* Every steady transmission louder than thr as raw bits, whatever its framing; tools/bursts.py reads them. ch < 0: all channels. */
+static void burst(int ch, int rate, uint32_t ms, int thr)
+{
+	struct kept { uint32_t us; uint16_t low, high, n; uint8_t bits[128]; };
+	const int max = 48, from = ch < 0 ? 1 : ch, to = ch < 0 ? 83 : ch;
+	kept *const k = (kept *)malloc(max * sizeof(kept));
+	if (!k) { Serial.println("burst: no memory"); return; }
+	Serial.printf("burst rate %d, ch %d..%d, %lu ms each, louder than %d\n", rate, from, to, (unsigned long)ms, thr);
+	nrf_radio_squelch(false);
+	for (int c0 = from; c0 <= to; c0++) {
+		nrf_cfg c = {};
+		c.rate = rate == 250 ? NRF_250KBPS : rate == 2 ? NRF_2MBPS : NRF_1MBPS;
+		c.aw = 5; c.crc = 2; c.pipes = 1; memset(c.addr[0], 0xe7, 5);
+		nrf_radio_stop();
+		nrf_radio_on_receive(nullptr, nullptr, nullptr);
+		if (nrf_radio_channel(c0) || nrf_radio_listen(&c)) { Serial.println("burst: radio busy"); break; }
+		nrf_burst b = {};
+		int n = 0; uint32_t unsteady = 0;
+		const uint32_t t0 = micros(), unit = rate == 250 ? 8 : 4;
+		while (micros() - t0 < ms * 1000 && n < max) {
+			if (!nrf_radio_burst(&b, thr)) { delayMicroseconds(20); continue; }
+			if (b.low * 2 < b.high) { unsteady++; continue; }
+			k[n].us = micros() - t0; k[n].low = b.low / unit; k[n].high = b.high / unit; k[n].n = b.n; memcpy(k[n++].bits, b.bits, sizeof(b.bits));
+		}
+		const uint16_t peak = nrf_radio_peak();
+		nrf_radio_stop();
+		if (n || unsteady) Serial.printf("ch %d: %d steady, %lu not, peak %u\n", c0, n, (unsigned long)unsteady, peak);
+		for (int i = 0; i < n; i++) {
+			Serial.printf("B %d %d %lu %u %u %u ", c0, rate, (unsigned long)k[i].us, k[i].low, k[i].high, k[i].n);
+			for (int j = 0; j < (k[i].n + 7) / 8; j++) Serial.printf("%02x", k[i].bits[j]);
+			Serial.println();
+		}
+		if (key()) break;
+	}
+	free(k);
+	nrf_radio_stop();
+	nrf_radio_squelch(true);
+	VirtualNRF24.restore();
+	Serial.println("burst done");
 }
 
 /* Sweep 0..83 (the band) at one rate, dwell briefly, report where packets land -- find the device's channel. */
@@ -406,6 +485,9 @@ static void run(String l)
 	else if (a == "tone") { int ch = r.length() ? (int)r.toInt() : 40, ms = 2000; sscanf(r.c_str(), "%*d %d", &ms); int rc = nrf_radio_test_tone((uint8_t)ch, (uint32_t)ms); Serial.printf("tone ch %d (%.3f GHz) %d ms -> %s (measure with an external SDR/counter)\n", ch, 2.400 + ch * 0.001, ms, rc == 0 ? "ok" : rc == -EPERM ? "out of band (use ch 1..82)" : "radio busy/error"); }
 	else if (a == "sniff") { int ch = 76, rt = 1; char sh[8] = "55aa"; sscanf(r.c_str(), "%d %d %7s", &ch, &rt, sh); unsigned s0 = 0x55, s1 = 0xaa; sscanf(sh, "%2x%2x", &s0, &s1); const uint8_t sy[2] = {(uint8_t)s0, (uint8_t)s1}; sniff((uint8_t)ch, rt, sy, 15000); }
 	else if (a == "hunt") { int rt = v ? v : 1; char sh[8] = "55aa"; sscanf(r.c_str(), "%*d %7s", sh); if (r.indexOf(' ') < 0 && r.length() && !r.toInt()) r.toCharArray(sh, 8); unsigned s0 = 0x55, s1 = 0xaa; sscanf(sh, "%2x%2x", &s0, &s1); const uint8_t sy[2] = {(uint8_t)s0, (uint8_t)s1}; hunt(rt, sy); }
+	else if (a == "burst") { int ch = -1, rt = 1, ms = 0, th = 40; if (r.length() && !r.startsWith("all")) ch = (int)r.toInt(); sscanf(r.c_str(), "%*s %d %d %d", &rt, &ms, &th); burst(ch > 125 ? 125 : ch, rt, ms > 0 ? ms : ch < 0 ? 150 : 5000, th); }
+	else if (a == "squelch") { nrf_radio_squelch(v != 0); Serial.printf("squelch %s\n", v ? "on" : "off: noise goes to the demodulator too"); }
+	else if (a == "xn297") { int ch = -1, rt = 1, ms = 0; if (!r.startsWith("all")) ch = r.length() ? (int)r.toInt() : -1; sscanf(r.c_str(), "%*s %d %d", &rt, &ms); xn297(ch > 83 ? 83 : ch, rt, ms > 0 ? ms : ch < 0 ? 300 : 15000); }
 	else if (a == "addr") {
 		if (r.length() == 10) for (int i = 0; i < 5; i++) address[4 - i] = strtoul(r.substring(i * 2, i * 2 + 2).c_str(), nullptr, 16);
 		Serial.printf("address on the air: %02X%02X%02X%02X%02X\n", address[4], address[3], address[2], address[1], address[0]);

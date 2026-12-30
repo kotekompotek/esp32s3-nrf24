@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: MIT */
+/* NOTE: the 2-byte mode hears only senders in the same 2-byte mode (two preamble bytes, two of address), not an ordinary nRF24 with a 3-5 byte
+ * address. For devices with an unknown address use the console's `burst` command, see docs/interop_testing.md. */
 /* Passive 2.4 GHz sniffer on a bare ESP32-S3 (no nRF24L01+ chip), driven by the virtual chip's IRQ pin. RECEIVE ONLY.
  *
  * Uses the RF24 library over VirtualNRF24, so the sketch reads exactly like one written for a real module: it waits on the
- * IRQ pin with attachInterrupt() instead of polling. A 2-byte "address" (SETUP_AW=0 promiscuous) and no CRC make it catch
- * any nRF24-style packet whose bytes line up with the chosen 2-byte sync, then it prints the raw payload from loop(). Meant
+ * IRQ pin with attachInterrupt() instead of polling. A 2-byte address (SETUP_AW=0) and no CRC
+ * make it print whatever a sender in the same 2-byte mode transmits, from loop(). Meant
  * for reverse-engineering your OWN devices: reading what they send. There is no transmit path here -- it never injects,
  * answers or spoofs anything.
  *
@@ -37,7 +39,7 @@ void setup()
 	if (!radio.begin() || !radio.isChipConnected()) { Serial.println("radio: begin failed"); return; }
 	radio.setChannel(SNIFF_CH);
 	radio.setDataRate(RF24_1MBPS);
-	radio.setAddressWidth(2);           /* promiscuous: match any sender with this 2-byte sync */
+	radio.setAddressWidth(2);           /* matches senders in the 2-byte mode with this sync */
 	radio.disableCRC();                 /* accept whatever we find */
 	radio.setAutoAck(false);            /* never answer: receive only */
 	radio.enableDynamicPayloads();      /* each packet carries its own length */

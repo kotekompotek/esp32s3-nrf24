@@ -52,7 +52,7 @@ public:
 	 * and resumed around the change. */
 	bool setCrystalPpb(int32_t ppb, bool persist = false);
 	int32_t crystalPpb() const { return xppb; }
-	bool setAddressWidth(uint8_t bytes);          /* 2..5; 2 is receive-only promiscuous/sniffing, matches any sender with that 2-byte sync */
+	bool setAddressWidth(uint8_t bytes);          /* 2..5; 2 hears only senders in the same 2-byte mode, not nRF24s with a longer address */
 	bool setCrc(uint8_t bytes);                   /* 0..2; with acknowledgement at least 1 */
 	bool setRetries(uint32_t pauseUs, uint8_t count);
 	/* false: neither answers nor waits for answers. RF24's setAutoAck(false) on the other side, its retries left as they were. */

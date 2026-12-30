@@ -25,6 +25,8 @@ void nrf_radio_stop(void) { B.on = false; }
 int nrf_radio_send(const nrf_cfg *c, const uint8_t *addr, uint8_t pid, bool no_ack, const uint8_t *d, uint8_t len, bool want, nrf_pkt *ack)
 { if (B.ch < 1 || B.ch > 82) return -EPERM; B.on = false; const int r = air_send(&B, c, B.ch, 0, addr, pid, no_ack, d, len, want, ack); pump(); return r; }
 uint16_t nrf_radio_peak(void) { return 0; }
+int nrf_radio_set_xtal_ppb(int32_t) { return 0; }
+int nrf_radio_test_tone(uint8_t, uint32_t) { return 0; }
 int nrf_radio_spectrum(float *, int) { return 0; }
 }
 

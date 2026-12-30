@@ -48,22 +48,29 @@ it on your own devices. Flash `pio run -e console -t upload` and open the monito
      remote so it binds and sends without pause.
    - `occupancy 20` -- the bar that rises only while the device transmits is it. A
      quad remote is continuous and easy; a mouse is bursty, so keep moving it.
-   - Seeing it here already proves the radio receives real 2.4 GHz energy.
+   - Wi-Fi and Bluetooth move the bars too. Alternate still and moving scans several
+     times; a difference seen once proves nothing.
 
-2. Catch raw packets (standard nRF24 framing only):
-   - `hunt 1`, then `hunt 2` -- sweep 0..83 at 1 Mbit/s then 2 Mbit/s and report where
-     packets land (`hunt 250` for 250 kbit/s).
-   - On the busiest channel: `sniff <ch> 1 55aa`. The `55aa` keys on the preamble, so
-     it catches the start of any frame; with no CRC there is junk between real packets.
-     Look for lines that repeat with the same length and the same leading bytes.
-   - Those repeating leading bytes are the device's address. Re-run keyed on them for a
-     clean capture: `sniff <ch> 1 <hi><lo>` with the first two address bytes.
+2. Record what is on the air, whatever its framing:
+   - `burst all 1`, `burst all 2`, `burst all 250` print the raw bits of every steady
+     transmission. Save the output twice, with the device still and with it sending, and
+     run `python tools/bursts.py <file>` on each. It finds nRF24 frames with an unknown
+     address by their CRC and lists the bits that repeat.
+   - What is there only while the device sends is the device. Single hits with an 8-bit
+     CRC are chance; look for repeats of one address.
 
-Reading the result:
-   - Packets decode cleanly -> the receive chain works against real hardware.
-   - Energy on `occupancy` but no packets -> the device is not nRF24-framed (an XN297
-     chip, common in toy quads, scrambles the preamble and address) or it hops faster
-     than one channel catches; the front end still saw it.
+3. XN297 chips (common in toy quads): `xn297 all 1`, then `xn297 all 250` and
+   `xn297 all 2`. It looks for the start all XN297 frames share and prints only what
+   passes the CRC. About 1 false start in 600 passes by chance.
+
+`sniff`/`hunt` do not find ordinary nRF24 devices, not even with a known address: they
+want two preamble bytes and a 2-byte address, a real chip sends one and 3-5. "No packets"
+from them says nothing about the device.
+
+First real device received this way: a no-name dual-mode mouse on its USB dongle. It is
+neither nRF24 nor XN297 but the Bluetooth LE link layer at 1 Mbit/s, hopping over the
+even channels 4..78, with 4-byte reports (buttons, dx, dy, wheel). nRF24 framing against
+a real nRF24 device is still untested.
 
 This never transmits, so it cannot test our transmitter against real hardware -- that
 still needs a real nRF24 we drive, or a second ESP32-S3.
