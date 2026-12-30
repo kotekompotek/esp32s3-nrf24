@@ -39,6 +39,25 @@ radiated power per `setPower()` step and per data rate, and confirm nothing land
 outside 2400-2483.5 MHz when transmitting in that band. `setPower()`/`setPALevel()`
 are not calibrated to dBm yet; measurements would let us map them.
 
+## ACK timing (measured)
+
+The ACK turnaround was measured on the board (frame end to ACK start, internal loopback):
+
+| rate | ACK sent after | CRC verdict ready |
+|---|---|---|
+| 1 Mbps | 140-206 µs | ~141 µs |
+| 2 Mbps | 140-238 µs | ~136 µs |
+| 250 kbps | 235-287 µs | ~276 µs |
+
+A real nRF24L01+ answers ~130 µs after the frame. We are ~10 µs behind at 1/2 Mbps
+because the ACK only goes out once the CRC has been checked **in software**, and that
+verdict lands at ~140 µs; the chip validates in hardware in parallel, so it can answer
+sooner. Pushing our floor below ~140 µs would mean ACK-ing before the frame is known
+good, which we do not do. The spread (up to ~206 µs) is the verdict landing right at
+the scheduled ACK slot and slipping one interrupt cycle. Keep the sender's ARD ≥ 500 µs;
+whether a real chip's ACK-wait window tolerates our 140-240 µs is the key thing to
+confirm with hardware.
+
 ## Reporting
 
 Please include: board and flash/PSRAM, Arduino-ESP32 version, the other radio and

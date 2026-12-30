@@ -186,8 +186,8 @@ static void acks()
 		nrf_radio_stats(&z, true);
 		for (int i = 0; i < 100; i++) { frames(s, r, 1); delay(1); }
 		nrf_radio_stats(&z, true);
-		Serial.printf("answers, %s: %d of %d frames right, %lu answers, %lu of them in time, %lu late; %lu..%lu us after the frame\n", rate_name[rate], r.right, r.sent,
-			(unsigned long)z.acks_sent, (unsigned long)z.acks_in_time, (unsigned long)z.acks_late, (unsigned long)z.turn_min_us, (unsigned long)z.turn_max_us);
+		Serial.printf("answers, %s: %d of %d frames right, %lu answers, %lu of them in time, %lu late; %lu..%lu us after the frame; last stop %ld, turn %lu, verdict %ld us\n", rate_name[rate], r.right, r.sent,
+			(unsigned long)z.acks_sent, (unsigned long)z.acks_in_time, (unsigned long)z.acks_late, (unsigned long)z.turn_min_us, (unsigned long)z.turn_max_us, (long)z.stop_us, (unsigned long)z.turn_cost_us, (long)z.verdict_us);
 		add(r);
 	}
 }
