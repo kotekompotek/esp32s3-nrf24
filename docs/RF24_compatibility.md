@@ -1,0 +1,47 @@
+# RF24 compatibility
+
+`VirtualNRF24` emulates the nRF24L01+ at the SPI level, so the
+[RF24](https://github.com/nRF24/RF24) library (and others that speak the chip's
+register/command set) runs unchanged. This lists how each common RF24 call behaves
+on the virtual chip. Verified in loopback with RF24 v1.6.2 on the board
+(`selftest_rf24`: channels 0-125, address widths 2-5, CRC 1/2, pipes 0-5, lengths
+1-32, dynamic and ACK payloads) and on the host (`test_host/chip_test`).
+
+## Fully supported
+
+| RF24 call | Notes |
+|---|---|
+| `begin()`, `isChipConnected()`, `isPVariant()` | emulates a +(P) variant |
+| `setChannel()` / `getChannel()` | 0-125 |
+| `setDataRate()` | 1 Mbps, 2 Mbps, 250 kbps |
+| `setAddressWidth()` | **2-5** — width 2 is passive catch-any receive |
+| `setCRCLength()` / `disableCRC()` | none / 8 / 16 bit |
+| `setAutoAck()`, `enableAckPayload()`, `enableDynamicPayloads()`, `setPayloadSize()` | Enhanced ShockBurst |
+| `setRetries()` | ARD 250-4000 µs, ARC 0-15 |
+| `openWritingPipe()`, `openReadingPipe()` (0-5), `closeReadingPipe()` | multiceiver |
+| `startListening()`, `stopListening()` | |
+| `write()`, `writeFast()`, `writeAckPayload()`, `startWrite()` | TX + auto-ack + retransmit |
+| `available()`, `read()`, `getDynamicPayloadSize()` | |
+| `flush_tx()`, `flush_rx()`, `reUseTX()` | |
+| `powerUp()`, `powerDown()` | |
+| `testRPD()` / `testCarrier()` | received-power / carrier detect (used by the spectrum scan) |
+| register I/O (`read_register`, `write_register`), `get_status` | the full register map |
+
+## Accepted but no-op (on purpose)
+
+| RF24 call | Why |
+|---|---|
+| `startConstCarrier()`, `stopConstCarrier()` | an unmodulated continuous carrier is a jammer primitive; the `CONT_WAVE` bit is stored but the radio emits nothing. Calls return cleanly so firmware does not hang. |
+| `setPALevel()` | mapped to the software power step; the real PA levels/dBm are not calibrated |
+
+## Not supported / differs
+
+| Topic | Difference |
+|---|---|
+| ACK timing | the ACK leaves 140-290 µs after the frame (the chip: ~130 µs). Set the sender's ARD ≥ 500 µs; RF24's default 1500 µs is fine. |
+| `ACTIVATE` (0x50) | not needed — the virtual chip always exposes the +(P) feature set |
+| signal strength | `testRPD` is a threshold, not a dBm reading; `S3NRF24::spectrum()` gives a relative dB curve, not calibrated power |
+| interop with a real nRF24L01+ | **not yet tested** — see [interop_testing.md](interop_testing.md) |
+
+If a firmware calls something not listed here, it almost certainly still reaches the
+chip as a register or command write; open an issue with what it does.
