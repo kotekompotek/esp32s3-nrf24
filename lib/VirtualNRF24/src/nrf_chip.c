@@ -197,7 +197,13 @@ static bool transmit(struct nrf_chip *n)
 	int rc = 0;
 
 	LOCK(n);
-	if (!(n->reg[CONFIG] & PWR_UP) || (n->reg[CONFIG] & PRIM_RX) || !n->n_tx || !(n->ce || n->pulse) || (n->reg[STATUS] & MAX_RT)) {
+	/* A continuous unmodulated carrier (RF_SETUP CONT_WAVE, bit 7, driven by
+	 * RF24::startConstCarrier / stopConstCarrier) is the nRF24 jammer primitive.
+	 * It is accepted -- the bit is stored, the calls do not hang -- but this
+	 * software radio deliberately emits nothing for it: the library is
+	 * receive / benign-TX only and does not jam. The guard below keeps the
+	 * carrier silent even if a payload happens to be queued in that mode. */
+	if (!(n->reg[CONFIG] & PWR_UP) || (n->reg[CONFIG] & PRIM_RX) || !n->n_tx || !(n->ce || n->pulse) || (n->reg[STATUS] & MAX_RT) || (n->reg[RF_SETUP] & 0x80)) {
 		UNLOCK(n);
 		return false;
 	}

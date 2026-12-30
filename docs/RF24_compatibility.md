@@ -32,7 +32,7 @@ on the virtual chip. Verified in loopback with RF24 v1.6.2 on the board
 
 | RF24 call | Why |
 |---|---|
-| `startConstCarrier()`, `stopConstCarrier()` | an unmodulated continuous carrier is a jammer primitive; the `CONT_WAVE` bit is stored but the radio emits nothing. Calls return cleanly so firmware does not hang. |
+| `startConstCarrier()`, `stopConstCarrier()` | an unmodulated continuous carrier is a jammer primitive. The `CONT_WAVE` bit is stored and the calls return cleanly (firmware does not hang), but an explicit guard in the chip keeps the radio silent -- it emits nothing, even if a payload is queued in that mode. |
 | `setPALevel()` | mapped to the software power step; the real PA levels/dBm are not calibrated |
 
 ## Not supported / differs
