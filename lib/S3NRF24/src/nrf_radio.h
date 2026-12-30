@@ -36,6 +36,8 @@ typedef int (*nrf_radio_peek_fn_t)(void *user, uint8_t pipe, uint8_t ack[32]);
 
 /* xtal_ppb: the crystal's error. 0 or a negative errno. */
 int nrf_radio_init(int32_t xtal_ppb);
+/* Change the crystal correction after init (stop listening first). 0 or a negative errno. */
+int nrf_radio_set_xtal_ppb(int32_t ppb);
 void nrf_radio_on_receive(nrf_radio_rx_fn_t fn, nrf_radio_peek_fn_t peek, void *user);
 int nrf_radio_channel(uint8_t ch);     /* 2400 + ch MHz, 0..125. With NRF_TX_ISM_ONLY defined sending is for 1..82 only */
 int nrf_radio_rx_gain(int index);

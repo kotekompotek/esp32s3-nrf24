@@ -103,6 +103,7 @@ bool S3NRF24::begin(uint8_t ch, Rate rate, int32_t xtalPpb)
 	}
 	rc = nrf_radio_init(xtalPpb);
 	if (rc) return false;
+	xppb = (xtalPpb == INT32_MIN) ? 0 : xtalPpb;
 	up = true;
 	cfg.rate = (nrf_rate)rate;
 	nrf_radio_on_receive(onPacket, onPeek, this);
@@ -266,4 +267,21 @@ bool S3NRF24::spectrum(float db[126], int passes)
 	if (!rc) rc = r;
 	again();
 	return rc == 0;
+}
+
+bool S3NRF24::setCrystalPpb(int32_t ppb, bool persist)
+{
+	const bool wasOn = on;
+	if (wasOn) stopListening();
+	rc = nrf_radio_set_xtal_ppb(ppb);
+	if (wasOn) startListening();
+	if (rc) return false;
+	xppb = ppb;
+#ifdef ESP_PLATFORM
+	if (persist) {
+		Preferences nvs;
+		if (nvs.begin("board", false)) { nvs.putInt("xtal_ppb", ppb); nvs.end(); }
+	}
+#endif
+	return true;
 }

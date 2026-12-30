@@ -23,6 +23,7 @@ extern "C" {
  * own_power: true: nobody else runs the radio, switch it on. false: the Wi-Fi or Bluetooth driver has it on. xtal_ppb: the crystal's error. */
 /* The radio starts out suspended: s3r_resume() switches it on. */
 int s3r_open(bool own_power, int32_t xtal_ppb);
+int s3r_set_xtal_ppb(int32_t ppb);    /* change the crystal correction after open; retune to apply. -EBUSY while a stream runs */
 void s3r_close(void);
 /* Between the two the radio is somebody else's, and off if it was ours to power. Settings and calibrations stay. Not during a stream. */
 void s3r_suspend(void);

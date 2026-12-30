@@ -490,6 +490,12 @@ int nrf_radio_init(int32_t xtal_ppb)
 	return 0;
 }
 
+/* Change the crystal correction on the fly. The caller must have stopped listening; the next listen/channel retunes with it. */
+int nrf_radio_set_xtal_ppb(int32_t ppb)
+{
+	return s3r_set_xtal_ppb(ppb);
+}
+
 void nrf_radio_on_receive(nrf_radio_rx_fn_t fn, nrf_radio_peek_fn_t peek, void *user)
 {
 	rx_fn = fn;

@@ -245,6 +245,24 @@ static void irqtest()
 }
 #endif
 
+#ifndef SELFTEST_RF24
+/* The crystal correction (ppb) shifts both the loopback's transmit and its receive tune by the same amount, so reception stays
+ * perfect here regardless of the value: this checks the live setter retunes cleanly across the band, not the ppb-to-Hz scale,
+ * which needs a second, independent radio (see examples/Calibrate). */
+static void xtal()
+{
+	Setup s; Score a, b, c;
+	if (wait_on(s)) frames(s, a, 20);
+	const bool ok1 = radio.setCrystalPpb(20000);     /* +20 ppm */
+	frames(s, b, 20);
+	const bool ok2 = radio.setCrystalPpb(0);
+	frames(s, c, 20);
+	Serial.printf("xtal: setCrystalPpb %d/%d, ppb now %ld; loopback 0ppb %d/%d, +20000ppb %d/%d, back-0 %d/%d -> %s\n",
+		ok1, ok2, (long)radio.crystalPpb(), a.right, a.sent, b.right, b.sent, c.right, c.sent,
+		(ok1 && ok2 && b.sent > 0 && b.right == b.sent && c.right == c.sent) ? "ok" : "FAIL");
+}
+#endif
+
 static void run(char c)
 {
 	const uint32_t t = millis();
@@ -254,6 +272,9 @@ static void run(char c)
 	case 'w': weak(); break;
 	case 'a': acks(); break;
 	case 'l': load(); break;
+#ifndef SELFTEST_RF24
+	case 'x': xtal(); break;
+#endif
 #ifdef SELFTEST_RF24
 	case 'i': irqtest(); break;
 #endif

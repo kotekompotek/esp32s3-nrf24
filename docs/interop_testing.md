@@ -32,6 +32,26 @@ Both run `direct` (or `console`), one `startListening()`, the other `send()`.
 This checks the TX and RX paths against each other at real distance instead of
 through the internal loopback. Try a long payload, dynamic length, and ACK payloads.
 
+## Crystal calibration
+
+The S3 tunes from its own crystal, a few ppm off nominal. That is invisible in
+loopback and between two S3s calibrated to each other, but it offsets the carrier
+against a real nRF24L01+. `examples/Calibrate` measures and fixes it:
+
+1. Put a reference on the air -- a real nRF24L01+, or a second S3 running any
+   transmitter -- on the same channel and address (defaults: ch 76, `1Node`).
+2. Flash and run it: `pio run -e calibrate -t upload`, then open the monitor.
+3. It averages the measured carrier offset, converts it to parts per billion,
+   applies it live, re-measures the residual, and if that improved stores
+   `xtal_ppb` in Preferences (`board`/`xtal_ppb`). Every later `begin()` reads it.
+
+From a sketch, `radio.setCrystalPpb(ppb, true)` sets and stores it directly, and
+`radio.crystalPpb()` reads the current value. A real nRF24 is the better reference
+(a second S3 only aligns the pair). Re-run after a large temperature change.
+
+Note: a correction only aligns the carrier to the reference; it is a relative
+measurement, not an absolute one, unless the reference itself is trusted.
+
 ## Range and power
 
 Not measured. With an SDR or a power meter, record the occupied bandwidth and the

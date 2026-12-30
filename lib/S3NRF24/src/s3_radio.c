@@ -482,6 +482,19 @@ int IRAM_ATTR s3r_set_rx_gain(int index)
 	return 0;
 }
 
+/* Re-apply the crystal's error (ppb) to every future tune. The cached per-MHz calibrations used the old value, so drop them;
+ * the next s3r_tune() recalibrates. Not while a stream runs. */
+int s3r_set_xtal_ppb(int32_t ppb)
+{
+	int r = idle();
+	if (r) return r;
+	F.xtal_ppb = ppb;
+	memset(tunings, 0, sizeof tunings);
+	F.mhz = 0;
+	s3r_dirty();
+	return 0;
+}
+
 int IRAM_ATTR s3r_set_rx_filter(int code)
 {
 	if (code < -1 || code > 63) return -EINVAL;

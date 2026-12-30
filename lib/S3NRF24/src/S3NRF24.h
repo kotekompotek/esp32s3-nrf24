@@ -47,6 +47,11 @@ public:
 	bool setChannel(uint8_t channel);             /* 0..125: 2400 + channel MHz */
 	bool setRate(Rate rate);
 	bool setPower(uint8_t step);                  /* 0 (weakest) .. 10 (about 0 dBm by the vendor's table) */
+	/* Shift every tuned frequency by the crystal's measured error, in parts per billion (see examples/Calibrate).
+	 * persist also stores it in Preferences ("board"/"xtal_ppb"), so begin() uses it next boot. Listening is paused
+	 * and resumed around the change. */
+	bool setCrystalPpb(int32_t ppb, bool persist = false);
+	int32_t crystalPpb() const { return xppb; }
 	bool setAddressWidth(uint8_t bytes);          /* 2..5; 2 is receive-only promiscuous/sniffing, matches any sender with that 2-byte sync */
 	bool setCrc(uint8_t bytes);                   /* 0..2; with acknowledgement at least 1 */
 	bool setRetries(uint32_t pauseUs, uint8_t count);
@@ -93,6 +98,7 @@ private:
 	uint32_t pause = 1500;
 	bool up = false, on = false, answers = true;
 	int rc = -11;
+	int32_t xppb = 0;
 	Packet ring[Room];
 	volatile uint8_t head = 0, count = 0;
 	volatile uint32_t dropped = 0;
