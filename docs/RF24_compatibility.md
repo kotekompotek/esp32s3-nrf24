@@ -5,7 +5,7 @@
 register/command set) runs unchanged. This lists how each common RF24 call behaves
 on the virtual chip. Verified in loopback with RF24 v1.6.2 on the board
 (`selftest_rf24`: channels 0-125, address widths 2-5, CRC 1/2, pipes 0-5, lengths
-1-32, dynamic and ACK payloads) and on the host (`test_host/chip_test`).
+1-32, dynamic and ACK payloads, IRQ delivery) and on the host (`test_host/chip_test`).
 
 ## Fully supported
 
@@ -26,6 +26,7 @@ on the virtual chip. Verified in loopback with RF24 v1.6.2 on the board
 | `powerUp()`, `powerDown()` | |
 | `testRPD()` / `testCarrier()` | received-power / carrier detect (used by the spectrum scan) |
 | register I/O (`read_register`, `write_register`), `get_status` | the full register map |
+| IRQ pin, `maskIRQ()`, `whatHappened()` | the IRQ pin is driven like the real one. RF24 leaves all three sources masked after `begin()`, so IRQ-driven firmware unmasks with `maskIRQ(false, false, false)`; then RX_DR, TX_DS and MAX_RT fire the `attachInterrupt()` handler. Verified on the board: 10 frames raised the RX_DR handler 10 times, a retry-exhausted send raised the MAX_RT handler. |
 
 ## Accepted but no-op (on purpose)
 

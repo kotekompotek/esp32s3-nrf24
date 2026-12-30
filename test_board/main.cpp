@@ -217,6 +217,34 @@ static void load()
 	vTaskDelete(h);
 }
 
+#ifdef SELFTEST_RF24
+static volatile uint32_t irq_hits;
+static void IRAM_ATTR on_irq() { irq_hits++; }
+static void irqtest()
+{
+	/* The virtual chip drives the IRQ pin and VirtualNRF24 turns it into a real attachInterrupt() callback.
+	 * As on a real nRF24, the firmware must unmask the sources first (RF24::begin leaves them all masked). */
+	Setup s; s.ch = 76; s.ack = false;
+	if (!wait_on(s)) { Serial.println("irq: setup failed"); return; }
+	radio.maskIRQ(false, false, false);
+	attachInterrupt(VNRF24_IRQ, on_irq, FALLING);
+
+	Score r; irq_hits = 0;
+	frames(s, r, 10);                                   /* each received frame raises RX_DR */
+	const uint32_t rx = irq_hits;
+
+	s.ack = true; wait_on(s); radio.maskIRQ(false, false, false);
+	radio.stopListening(); radio.setRetries(3, 5); radio.openWritingPipe(address[0]);
+	irq_hits = 0; int val = 42; radio.write(&val, 4);   /* no responder -> the retries run out -> MAX_RT */
+	const uint32_t tx = irq_hits;
+	detachInterrupt(VNRF24_IRQ);
+
+	Serial.printf("irq: %d of %d frames received; RX_DR raised the handler %lu, MAX_RT raised it %lu -> %s\n",
+		r.right, r.sent, (unsigned long)rx, (unsigned long)tx,
+		(rx == (uint32_t)r.right && r.right > 0 && tx > 0) ? "ok" : "FAIL");
+}
+#endif
+
 static void run(char c)
 {
 	const uint32_t t = millis();
@@ -226,6 +254,9 @@ static void run(char c)
 	case 'w': weak(); break;
 	case 'a': acks(); break;
 	case 'l': load(); break;
+#ifdef SELFTEST_RF24
+	case 'i': irqtest(); break;
+#endif
 	default: Serial.println("c channels, s shapes, w weak signals, a answers, l load, all"); return;
 	}
 	nrf_stats z;
