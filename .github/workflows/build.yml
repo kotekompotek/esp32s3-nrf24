@@ -20,4 +20,4 @@ jobs:
           key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
       - run: pip install platformio
       - name: Build examples and console (compile only, no hardware)
-        run: pio run -e direct -e getting_started -e console -e nrf_spectrum -e sniffer -e calibrate
+        run: pio run -e direct -e getting_started -e console -e nrf_spectrum -e sniffer -e calibrate -e pingpong -e pingpong_tx -e ackpayload -e ackpayload_tx -e irqtx

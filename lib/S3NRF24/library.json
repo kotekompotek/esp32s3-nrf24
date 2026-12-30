@@ -13,7 +13,8 @@
   "examples": [
     { "name": "Direct", "base": "../../examples/Direct", "files": ["main.cpp"] },
     { "name": "NrfSpectrum", "base": "../../examples/NrfSpectrum", "files": ["main.cpp"] },
-    { "name": "Calibrate", "base": "../../examples/Calibrate", "files": ["main.cpp"] }
+    { "name": "Calibrate", "base": "../../examples/Calibrate", "files": ["main.cpp"] },
+    { "name": "PingPong", "base": "../../examples/PingPong", "files": ["main.cpp"] }
   ],
   "dependencies": [{ "name": "Preferences" }],
   "build": { "extraScript": "link.py", "libArchive": false }

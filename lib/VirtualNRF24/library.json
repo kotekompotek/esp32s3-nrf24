@@ -11,7 +11,9 @@
   "platforms": "espressif32",
   "headers": "VirtualNRF24.h",
   "examples": [
-    { "name": "Sniffer", "base": "../../examples/Sniffer", "files": ["main.cpp"] }
+    { "name": "Sniffer", "base": "../../examples/Sniffer", "files": ["main.cpp"] },
+    { "name": "AckPayload", "base": "../../examples/AckPayload", "files": ["main.cpp"] },
+    { "name": "IrqTx", "base": "../../examples/IrqTx", "files": ["main.cpp"] }
   ],
   "dependencies": [{ "name": "S3NRF24" }, { "name": "SPI" }, { "name": "Preferences" }],
   "build": { "extraScript": "link.py", "libArchive": false }

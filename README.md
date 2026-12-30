@@ -67,6 +67,9 @@ PlatformIO с Arduino для ESP32 (проверено на 3.3.9), процес
     pio run -e direct -t upload            # прямая библиотека
     pio run -e getting_started -t upload   # пример RF24 без изменений поверх виртуального чипа
     pio run -e console -t upload           # консоль для проверок
+    pio run -e pingpong -t upload          # ESB-обмен с авто-ack (вторая плата: pingpong_tx)
+    pio run -e ackpayload -t upload        # данные в ответном ACK (вторая плата: ackpayload_tx)
+    pio run -e irqtx -t upload             # передача по прерыванию: TX_DS/MAX_RT с пина IRQ
 
 ## Каналы
 
