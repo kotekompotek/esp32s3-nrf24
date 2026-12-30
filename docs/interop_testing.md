@@ -26,6 +26,16 @@ width, CRC, and address.
 What to look for: lost frames, CRC failures, wrong lengths, ACK timeouts. The most
 likely weak spots are the ACK turnaround at 2 Mbps and 250 kbps sensitivity.
 
+## Running Bruce's own code unchanged
+
+`interop/bruce_dropin/` compiles Bruce's **unmodified** `nrf_common.cpp` and
+`nrf_spectrum.cpp` (fetched from upstream, AGPL-3.0, not vendored here) against
+VirtualNRF24, with tiny no-op stand-ins for his display/keyboard/config. On the
+board Bruce's real `nrf_start()` brings the virtual chip up (`isChipConnected`
+true) and his real `scanChannels()` sweeps all 80 channels via
+`setChannel`/`startListening`/`stopListening`/`testRPD` -- the radio code runs
+drop-in, only the chip beneath it is software. See that folder's README to run it.
+
 ## Sniffing one of your own 2.4 GHz devices
 
 No nRF24 module needed: a 2.4 GHz mouse or a toy quadcopter remote is a real
