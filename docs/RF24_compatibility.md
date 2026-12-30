@@ -44,5 +44,27 @@ on the virtual chip. Verified in loopback with RF24 v1.6.2 on the board
 | signal strength | `testRPD` is a threshold, not a dBm reading; `S3NRF24::spectrum()` gives a relative dB curve, not calibrated power |
 | interop with a real nRF24L01+ | **not yet tested** — see [interop_testing.md](interop_testing.md) |
 
+## Audited against Bruce's nRF24 modules
+
+Every RF24 call Bruce's firmware makes in its nRF24 modules was checked against the
+tables above (`src/modules/NRF24/` and the `nrf24_js` scripting binding):
+
+- Passive -- `nrf_common` and `nrf_spectrum`: `begin`, `setChannel`, `setDataRate`,
+  `setAutoAck`, `setAddressWidth`, `disableCRC`, `openReadingPipe`, `startListening`,
+  `stopListening`, `powerDown`, `testRPD`.
+- Scripting API -- `nrf24_js`: adds `isChipConnected`, `openWritingPipe`, `write`,
+  `read`, `available`, `setPALevel`.
+
+All of these are **fully supported**, so Bruce's spectrum, scanner and the generic
+send/receive scripting API run on the virtual chip unchanged (the same calls the
+`selftest_rf24` loopback exercises end to end).
+
+The jammer and MouseJack modules add `setPayloadSize`, `setRetries`, `flush_tx`,
+`flush_rx`, `startConstCarrier` and `stopConstCarrier`. Those are not provided as
+features here: a continuous carrier (the jammer's core) and HID injection
+(MouseJack) act against other people's radio and devices. `startConstCarrier` /
+`stopConstCarrier` are accepted so firmware does not hang, but emit nothing -- see
+"Accepted but no-op" above.
+
 If a firmware calls something not listed here, it almost certainly still reaches the
 chip as a register or command write; open an issue with what it does.
