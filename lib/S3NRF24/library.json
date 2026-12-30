@@ -12,7 +12,8 @@
   "headers": "S3NRF24.h",
   "examples": [
     { "name": "Direct", "base": "../../examples/Direct", "files": ["main.cpp"] },
-    { "name": "NrfSpectrum", "base": "../../examples/NrfSpectrum", "files": ["main.cpp"] }
+    { "name": "NrfSpectrum", "base": "../../examples/NrfSpectrum", "files": ["main.cpp"] },
+    { "name": "Calibrate", "base": "../../examples/Calibrate", "files": ["main.cpp"] }
   ],
   "dependencies": [{ "name": "Preferences" }],
   "build": { "extraScript": "link.py", "libArchive": false }
