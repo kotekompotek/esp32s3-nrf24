@@ -269,6 +269,16 @@ bool S3NRF24::spectrum(float db[126], int passes)
 	return rc == 0;
 }
 
+bool S3NRF24::emitTestTone(uint8_t ch, uint16_t ms)
+{
+	if (!up) return false;
+	const bool wasOn = on;
+	if (wasOn) stopListening();
+	rc = nrf_radio_test_tone(ch, ms);
+	if (wasOn) startListening();
+	return rc == 0;
+}
+
 bool S3NRF24::setCrystalPpb(int32_t ppb, bool persist)
 {
 	const bool wasOn = on;

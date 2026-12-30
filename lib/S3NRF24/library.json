@@ -1,6 +1,6 @@
 {
   "name": "S3NRF24",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Talks to nRF24L01+ radios with the ESP32-S3's own radio: a direct API, no chip, no SPI. Early development, not yet tested against a real nRF24L01+.",
   "keywords": "nrf24, nrf24l01, esp32-s3, radio, 2.4ghz, sdr, wireless",
   "repository": { "type": "git", "url": "https://github.com/kotekompotek/esp32s3-nrf24.git" },

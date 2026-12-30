@@ -42,6 +42,9 @@ void nrf_radio_on_receive(nrf_radio_rx_fn_t fn, nrf_radio_peek_fn_t peek, void *
 int nrf_radio_channel(uint8_t ch);     /* 2400 + ch MHz, 0..125. With NRF_TX_ISM_ONLY defined sending is for 1..82 only */
 int nrf_radio_rx_gain(int index);
 int nrf_radio_tx_power(int step);      /* 0 (weakest) .. 10 (about 0 dBm by the vendor's table, not measured) */
+/* A bounded in-band continuous carrier on 2400 + ch MHz (ch 1..82) for ms (capped at 5000) at the current tx power, for bench measurement or
+ * crystal calibration with an external reference. Stops by itself. Not the nRF24 const-carrier/jammer. 0 or a negative errno (-EPERM out of band). */
+int nrf_radio_test_tone(uint8_t ch, uint32_t ms);
 int nrf_radio_listen(const struct nrf_cfg *cfg);
 void nrf_radio_stop(void);
 /* One frame; want_ack: then listens for the acknowledgement. 0 done, 1 no ACK, -EPERM: channel outside the band, -EBUSY: Wi-Fi or Bluetooth has

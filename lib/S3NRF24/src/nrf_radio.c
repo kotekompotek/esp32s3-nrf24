@@ -24,6 +24,7 @@
 #define TAIL_MAX 512u
 #define FILTER 40                     /* the receiver's: 18 MHz wide */
 #define SEND_WAIT_MS 300              /* for Wi-Fi or Bluetooth to go to sleep */
+#define TONE_MAX_MS 5000              /* hard cap on the measurement tone: a bench tool, not a persistent carrier */
 
 enum job { JOB_NONE, JOB_LISTEN, JOB_SEND };
 
@@ -706,6 +707,31 @@ int nrf_radio_level(float *rms, int *peak)
 	*rms = (float)sqrt(p / n - (mi / n) * (mi / n) - (mq / n) * (mq / n));
 	*peak = top;
 	return 0;
+}
+
+/* A bounded, in-band continuous carrier for bench measurement -- transmitter power, carrier frequency, or crystal calibration against an external
+ * reference (SDR, frequency counter, power meter). The LO sits exactly on 2400 + ch MHz (with the current crystal correction applied), the
+ * transmitter is forced on with no modulation, and it stops by itself after ms (capped at TONE_MAX_MS). Restricted to ch 1..82 so the carrier stays
+ * inside 2400-2483.5 MHz. This is deliberately NOT the nRF24 const-carrier/jammer path: it is a short, self-stopping, single-channel test tone.
+ * 0 or a negative errno. */
+int nrf_radio_test_tone(uint8_t ch, uint32_t ms)
+{
+	int rc;
+
+	if (ch < 1 || ch > 82) return -EPERM;         /* in-band only */
+	if (ms > TONE_MAX_MS) ms = TONE_MAX_MS;        /* bench tool, not a persistent carrier */
+	nrf_radio_stop();
+	rc = acquire(SEND_WAIT_MS);
+	if (rc) return rc;
+	rc = s3r_tune(2400u + ch);                     /* LO exactly on the channel */
+	if (!rc) rc = s3r_tx_mode();                   /* forces the transmitter on: carrier, no data */
+	if (!rc) {
+		s3r_settled();
+		vTaskDelay(pdMS_TO_TICKS(ms ? ms : 1));    /* hold it, yielding so Wi-Fi/BT coexistence and the watchdog keep running */
+	}
+	s3r_rx_mode();                                 /* carrier off */
+	nrf_share_give();
+	return rc;
 }
 
 /* A fast occupancy sweep like the nRF24's RPD, for all 126 channels. For each one the receiver sits on it for a moment and the in-band power

@@ -5,6 +5,7 @@
 #include <RF24.h>
 #include <VirtualNRF24.h>
 #include <s3_radio.h>
+#include <errno.h>
 
 static RF24 radio(VNRF24_CE, VNRF24_CSN);
 static uint8_t address[5] = {0xe7, 0xe7, 0xe7, 0xe7, 0xe7};
@@ -15,6 +16,7 @@ static void help()
 		"ch N | rate 1|2|250 | pa 0..3 | addr E7E7E7E7E7 (as on the air) | ack 0|1 | dpl 0|1 | size N | retries D N\n"
 		"tx TEXT [xN] | rx [seconds]\n"
 		"sniff CH [rate] [SYNC4hex] (promiscuous raw capture, CRC off) | hunt [rate] [SYNC4hex] (find the active channel)\n"
+		"tone CH [ms] (bounded in-band carrier for power/frequency measurement & xtal calibration, ch 1..82, <=5000 ms)\n"
 		"ble rx [s] [37|38|39] | ble tx [s] [deviation Hz] [step]   BLE adverts through the nRF24 receiver and modulator\n"
 		"ble scan [s] [us] [step]   active scan: SCAN_REQ [us] behind an advert (150); counts the answers; step -1: sends none\n"
 		"ble ping [s] [deviation Hz] [step]   scannable adverts; counts the SCAN_REQ answers of an active scanner\n"
@@ -401,6 +403,7 @@ static void run(String l)
 	else if (a == "level") { nrf_radio_channel(radio.getChannel()); float f; int p; const int rc = nrf_radio_level(&f, &p); Serial.printf("level: rc %d rms %.1f peak %d of 512\n", rc, f, p); }
 	else if (a == "spectrum") spectrum(v ? v : 20);
 	else if (a == "occupancy") occupancy(v ? v : 5);
+	else if (a == "tone") { int ch = r.length() ? (int)r.toInt() : 40, ms = 2000; sscanf(r.c_str(), "%*d %d", &ms); int rc = nrf_radio_test_tone((uint8_t)ch, (uint32_t)ms); Serial.printf("tone ch %d (%.3f GHz) %d ms -> %s (measure with an external SDR/counter)\n", ch, 2.400 + ch * 0.001, ms, rc == 0 ? "ok" : rc == -EPERM ? "out of band (use ch 1..82)" : "radio busy/error"); }
 	else if (a == "sniff") { int ch = 76, rt = 1; char sh[8] = "55aa"; sscanf(r.c_str(), "%d %d %7s", &ch, &rt, sh); unsigned s0 = 0x55, s1 = 0xaa; sscanf(sh, "%2x%2x", &s0, &s1); const uint8_t sy[2] = {(uint8_t)s0, (uint8_t)s1}; sniff((uint8_t)ch, rt, sy, 15000); }
 	else if (a == "hunt") { int rt = v ? v : 1; char sh[8] = "55aa"; sscanf(r.c_str(), "%*d %7s", sh); if (r.indexOf(' ') < 0 && r.length() && !r.toInt()) r.toCharArray(sh, 8); unsigned s0 = 0x55, s1 = 0xaa; sscanf(sh, "%2x%2x", &s0, &s1); const uint8_t sy[2] = {(uint8_t)s0, (uint8_t)s1}; hunt(rt, sy); }
 	else if (a == "addr") {

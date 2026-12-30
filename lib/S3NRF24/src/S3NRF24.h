@@ -82,6 +82,9 @@ public:
 	uint32_t lost() const { return dropped; }     /* good packets that found no room */
 	uint16_t peakLevel() const { return nrf_radio_peak(); }                          /* since listening began */
 	bool spectrum(float db[126], int passes = 20);   /* dB below full scale for each channel */
+	/* A bounded, in-band continuous carrier on channel ch (1..82) for ms (capped at 5000) at the current power, for bench measurement of transmit
+	 * power/frequency or crystal calibration against an external reference. Stops by itself; receive resumes after. Not a jammer. */
+	bool emitTestTone(uint8_t ch, uint16_t ms = 2000);
 
 private:
 	static constexpr uint8_t Room = 16, AckRoom = 3;

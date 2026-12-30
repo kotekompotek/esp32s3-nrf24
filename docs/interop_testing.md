@@ -94,12 +94,29 @@ From a sketch, `radio.setCrystalPpb(ppb, true)` sets and stores it directly, and
 Note: a correction only aligns the carrier to the reference; it is a relative
 measurement, not an absolute one, unless the reference itself is trusted.
 
+### Calibrating against an instrument (absolute)
+
+With an external instrument you can calibrate absolutely rather than relatively.
+`radio.emitTestTone(ch, ms)` (console: `tone CH [ms]`) emits a bounded, in-band,
+unmodulated carrier on 2400 + ch MHz (ch 1..82, up to 5 s) that stops by itself:
+
+1. `setCrystalPpb(0)`, emit a tone on a known channel, measure its real frequency
+   with an SDR or a frequency counter.
+2. `ppb = round(-(measured_Hz - nominal_Hz) * 1e9 / nominal_Hz)`; apply it with
+   `setCrystalPpb(ppb, true)`.
+3. Emit again and confirm the carrier now sits on the nominal frequency.
+
+It is a measurement tool, not a jammer: a single in-band channel, self-stopping. It
+is separate from the RF24 `startConstCarrier()` compatibility call, which stays
+silent (see docs/RF24_compatibility.md).
+
 ## Range and power
 
-Not measured. With an SDR or a power meter, record the occupied bandwidth and the
-radiated power per `setPower()` step and per data rate, and confirm nothing lands
-outside 2400-2483.5 MHz when transmitting in that band. `setPower()`/`setPALevel()`
-are not calibrated to dBm yet; measurements would let us map them.
+Not measured yet. `emitTestTone()` / the console `tone` command give a steady
+carrier to read with a power meter: record the radiated power per `setPower()` step
+and per data rate, and the occupied bandwidth, and confirm nothing lands outside
+2400-2483.5 MHz. `setPower()`/`setPALevel()` are not calibrated to dBm yet;
+these measurements would let us map them.
 
 ## ACK timing (measured)
 
