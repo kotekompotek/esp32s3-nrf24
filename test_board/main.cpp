@@ -143,7 +143,7 @@ static void shapes()
 	explain = true;
 	for (int rate = 0; rate < 3; rate++) {
 		Score r; int refused = 0;
-		for (int aw = 3; aw <= 5; aw++) for (int crc = 1; crc <= 2; crc++) for (int fixed = 0; fixed < 2; fixed++) {
+		for (int aw = 2; aw <= 5; aw++) for (int crc = 1; crc <= 2; crc++) for (int fixed = 0; fixed < 2; fixed++) {
 			for (int k = 0; k < (fixed ? 3 : 1); k++) {
 				Setup s; s.rate = (nrf_rate)rate; s.aw = aw; s.crc = crc; s.ch = quiet - 14 + aw * 3 + crc; s.fixed = fixed ? (const uint8_t[]){1, 17, 32}[k] : 0;
 				if (!wait_on(s)) { refused++; continue; }
@@ -151,7 +151,7 @@ static void shapes()
 				else for (int len = 1; len <= 32; len++) frames(s, r, 1, 10, len % 6, len);
 			}
 		}
-		Serial.printf("shapes (addresses 3-5, CRC 1-2, pipes 0-5, lengths 1-32 dynamic and fixed), %s: %d of %d right, %d wrong, %d refused\n", rate_name[rate], r.right, r.sent, r.wrong, refused);
+		Serial.printf("shapes (addresses 2-5, CRC 1-2, pipes 0-5, lengths 1-32 dynamic and fixed), %s: %d of %d right, %d wrong, %d refused\n", rate_name[rate], r.right, r.sent, r.wrong, refused);
 		add(r);
 	}
 	explain = false;

@@ -123,7 +123,7 @@ bool S3NRF24::setChannel(uint8_t ch)
 }
 bool S3NRF24::setRate(Rate r) { if (r < Rate1M || r > Rate250k) return false; nrf_radio_stop(); cfg.rate = (nrf_rate)r; again(); return true; }
 bool S3NRF24::setPower(uint8_t step) { if (!up) return false; nrf_radio_stop(); const bool ok = nrf_radio_tx_power(step) == 0; again(); return ok; }
-bool S3NRF24::setAddressWidth(uint8_t n) { if (n < 3 || n > 5) return false; nrf_radio_stop(); cfg.aw = n; again(); return true; }
+bool S3NRF24::setAddressWidth(uint8_t n) { if (n < 2 || n > 5) return false; nrf_radio_stop(); cfg.aw = n; again(); return true; }
 bool S3NRF24::setCrc(uint8_t n) { if (n > 2 || (!n && answers && cfg.frame == NRF_FRAME_ESB)) return false; nrf_radio_stop(); cfg.crc = n; again(); return true; }
 bool S3NRF24::setRetries(uint32_t us, uint8_t n) { pause = us; retries = n; return true; }
 

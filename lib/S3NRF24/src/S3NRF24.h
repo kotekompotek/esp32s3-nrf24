@@ -47,7 +47,7 @@ public:
 	bool setChannel(uint8_t channel);             /* 0..125: 2400 + channel MHz */
 	bool setRate(Rate rate);
 	bool setPower(uint8_t step);                  /* 0 (weakest) .. 10 (about 0 dBm by the vendor's table) */
-	bool setAddressWidth(uint8_t bytes);          /* 3..5 */
+	bool setAddressWidth(uint8_t bytes);          /* 2..5; 2 is receive-only promiscuous/sniffing, matches any sender with that 2-byte sync */
 	bool setCrc(uint8_t bytes);                   /* 0..2; with acknowledgement at least 1 */
 	bool setRetries(uint32_t pauseUs, uint8_t count);
 	/* false: neither answers nor waits for answers. RF24's setAutoAck(false) on the other side, its retries left as they were. */

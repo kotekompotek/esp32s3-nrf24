@@ -1,10 +1,15 @@
 {
   "name": "VirtualNRF24",
   "version": "0.2.0",
-  "description": "nRF24L01+ without the chip: the ESP32-S3's own radio behind a virtual SPI device",
+  "description": "A virtual nRF24L01+ on the ESP32-S3's own radio, seen over SPI/CE/CSN/IRQ so RF24-based firmware runs unchanged, no chip. Early development, not yet tested against a real nRF24L01+.",
+  "keywords": "nrf24, nrf24l01, esp32-s3, radio, rf24, 2.4ghz, wireless",
+  "repository": { "type": "git", "url": "https://github.com/kotekompotek/esp32s3-nrf24.git" },
+  "homepage": "https://github.com/kotekompotek/esp32s3-nrf24",
+  "authors": [{ "name": "kotekompotek", "url": "https://github.com/kotekompotek", "maintainer": true }],
   "license": "MIT",
   "frameworks": "arduino",
   "platforms": "espressif32",
+  "headers": "VirtualNRF24.h",
   "dependencies": [{ "name": "S3NRF24" }, { "name": "SPI" }, { "name": "Preferences" }],
   "build": { "extraScript": "link.py", "libArchive": false }
 }

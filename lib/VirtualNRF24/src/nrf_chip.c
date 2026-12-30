@@ -171,7 +171,7 @@ static void config(const struct nrf_chip *n, struct nrf_cfg *c)
 
 	memset(c, 0, sizeof(*c));
 	c->rate = r[RF_SETUP] & 0x20 ? NRF_250KBPS : r[RF_SETUP] & 0x08 ? NRF_2MBPS : NRF_1MBPS;
-	c->aw = r[SETUP_AW] ? r[SETUP_AW] + 2 : 3;
+	c->aw = r[SETUP_AW] ? r[SETUP_AW] + 2 : 2;   /* SETUP_AW 0 is the chips' illegal value that firmware abuses for 2-byte promiscuous receive */
 	c->crc = (r[CONFIG] & EN_CRC) || r[EN_AA] ? (r[CONFIG] & CRCO ? 2 : 1) : 0;
 	/* no automatic acknowledgement and no retransmission: the nRF2401's frame without a control field */
 	c->frame = !r[EN_AA] && !(r[SETUP_RETR] & 15) ? NRF_FRAME_SB : NRF_FRAME_ESB;

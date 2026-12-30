@@ -34,7 +34,11 @@ NRF_FAST uint16_t nrf_crc_bits(const uint8_t *bits, size_t n, uint8_t bytes)
 
 NRF_FAST size_t nrf_build(const struct nrf_cfg *c, const uint8_t *addr, uint8_t pid, bool no_ack, const uint8_t *data, uint8_t len, uint8_t *bits)
 {
-	size_t n = put_msb(bits, 0, addr[c->aw - 1] & 0x80 ? 0xaa : 0x55, 8);
+	const uint8_t pre = addr[c->aw - 1] & 0x80 ? 0xaa : 0x55;
+	const size_t pre_bits = c->aw == 2 ? 16 : 8;   /* a 2-byte address is 16 bits short of the 32-bit sync word, so a second preamble byte fills it */
+	size_t n = 0;
+	if (c->aw == 2) n = put_msb(bits, n, pre, 8);
+	n = put_msb(bits, n, pre, 8);
 
 	for (int i = c->aw - 1; i >= 0; i--) n = put_msb(bits, n, addr[i], 8);
 	if (c->frame == NRF_FRAME_ESB) {
@@ -43,7 +47,7 @@ NRF_FAST size_t nrf_build(const struct nrf_cfg *c, const uint8_t *addr, uint8_t 
 		n = put_msb(bits, n, no_ack, 1);
 	}
 	for (int i = 0; i < len; i++) n = put_msb(bits, n, data[i], 8);
-	if (c->crc) n = put_msb(bits, n, nrf_crc_bits(bits + 8, n - 8, c->crc), c->crc * 8);
+	if (c->crc) n = put_msb(bits, n, nrf_crc_bits(bits + pre_bits, n - pre_bits, c->crc), c->crc * 8);
 	return n;
 }
 
@@ -285,6 +289,7 @@ void nrf_demod_init(struct nrf_demod *d, const struct nrf_cfg *cfg)
 		for (int g = 0; g < 2; g++) {
 			const uint8_t *a = cfg->addr[g];
 			if (cfg->aw == 3) d->sync[g] = a[2] & 0x80 ? 0xaa : 0x55;
+			else if (cfg->aw == 2) { const uint8_t pre = a[1] & 0x80 ? 0xaa : 0x55; d->sync[g] = pre; d->sync[g] = d->sync[g] << 8 | pre; }   /* two preamble bytes, then the two address bytes */
 			for (int i = 0; i < top; i++) d->sync[g] = d->sync[g] << 8 | a[cfg->aw - 1 - i];
 			d->use[g] = g == 0 ? cfg->pipes & 1u : (cfg->pipes & 0x3eu) != 0;
 		}
@@ -402,7 +407,7 @@ NRF_FAST static bool finish(struct nrf_demod *d, struct nrf_pkt *p, int way)
 		p->len = (uint8_t)((d->need - 24) / 8);
 		for (int i = 0; i < p->len; i++) for (int k = 0; k < 8; k++) p->data[i] |= (uint8_t)(b[32 + i * 8 + k] << k);
 	} else {
-		const uint32_t a0 = c->aw == 3 ? 8 : 0, addr_end = a0 + c->aw * 8u, body = addr_end + (c->frame == NRF_FRAME_ESB ? 9 : 0);
+		const uint32_t a0 = c->aw == 3 ? 8 : c->aw == 2 ? 16 : 0, addr_end = a0 + c->aw * 8u, body = addr_end + (c->frame == NRF_FRAME_ESB ? 9 : 0);
 		const uint32_t total = 32 + d->need, crc_at = total - c->crc * 8u;
 		const uint8_t lsb = (uint8_t)take(b + addr_end - 8, 8);
 		int pipe = -1;
