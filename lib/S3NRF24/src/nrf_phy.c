@@ -795,3 +795,86 @@ bool nrf_demod_burst(const struct nrf_demod *d, struct nrf_burst *b, uint16_t th
 	}
 	return false;
 }
+
+/* First half minus second half of the bit that ends with sample k: the carrier's offset falls out. */
+NRF_HOT static int64_t man_bit(const struct nrf_demod *d, uint32_t k)
+{
+	int64_t s = 0;
+	for (uint32_t i = 0; i < 8; i++) s += (int64_t)d->m[(k - 15 + i) & RM] - d->m[(k - 7 + i) & RM];
+	return s;
+}
+
+static inline uint64_t man_abs(int64_t v) { return (uint64_t)(v < 0 ? -v : v); }
+
+/* The next bit of the frame, which ends with sample k. */
+NRF_HOT static void man_take(const struct nrf_demod *d, struct nrf_man *r, uint32_t k)
+{
+	const int64_t v = man_bit(d, k);
+	const uint8_t bit = (uint8_t)(0x80u >> (r->n % 8));
+	int64_t mean = 0;
+	uint64_t all = 1;
+
+	for (uint32_t j = 0; j < 16; j++) mean += d->m[(k - j) & RM];
+	mean /= 16;
+	for (uint32_t j = 0; j < 16; j++) all += man_abs(d->m[(k - j) & RM] - mean);
+	const uint32_t clean = (uint32_t)(man_abs(v) * 100 / all);
+	if (v > 0) r->bits[r->n / 8] |= bit;
+	if (clean < 50) { r->unsure[r->n / 8] |= bit; r->weak++; }
+	r->sum += clean;
+	r->amp += d->amp[(k & RM) / 16];
+	r->n++;
+}
+
+static void man_done(struct nrf_man *r)
+{
+	r->quality = (uint8_t)(r->sum / r->n);
+	r->level = (uint16_t)(r->amp / r->n);
+}
+
+NRF_HOT bool nrf_demod_man(const struct nrf_demod *d, struct nrf_man *r, uint16_t thr)
+{
+	const uint32_t n = __atomic_load_n(&d->n, __ATOMIC_ACQUIRE), mask = r->sync_bits < 32 ? (1u << r->sync_bits) - 1 : ~0u;
+
+	if (n - r->at > NRF_RING - 512) { r->at = n & ~15u; r->run = 0; r->hit = false; }   /* the first call, or too slow */
+	for (;;) {
+		if (r->hit) {   /* to the end of the level, or as much as there is room for */
+			while (r->n < NRF_MAN_BITS) {
+				const uint32_t k = r->end + 16;
+				if ((int32_t)(n - k) < 32) return false;
+				if (d->amp[((k - 8) & RM) / 16] < thr && d->amp[((k + 8) & RM) / 16] < thr) break;   /* one dip is not the end */
+				man_take(d, r, k);
+				r->end = k;
+				r->at = k & ~15u;
+			}
+			man_done(r);
+			r->hit = false;
+			r->run = 0;
+			r->at = r->end & ~15u;
+			return true;
+		}
+		if ((int32_t)(n - r->at) < 32) return false;
+		if (d->amp[(r->at & RM) / 16] < thr) { r->run = 0; r->at += 16; continue; }
+		if (!r->run) r->d = man_bit(d, r->at - 1);
+		for (uint32_t k = r->at; k < r->at + 16; k++) {
+			uint32_t *const reg = &r->reg[k & 15];
+			r->d += 2 * (int64_t)d->m[(k - 8) & RM] - d->m[(k - 16) & RM] - d->m[k & RM];
+			*reg = *reg << 1 | (r->d > 0);
+			if (__builtin_expect(((*reg ^ r->sync) & mask) != 0 || r->run < 16u * (r->sync_bits - 1u), 1)) continue;
+			uint64_t best = 0;
+			for (uint32_t o = 0; o < 8; o++) {   /* the phase with the widest eye */
+				uint64_t s = 0;
+				for (uint32_t i = 0; i < r->sync_bits; i++) s += man_abs(man_bit(d, k + o - 16 * i));
+				if (s > best) { best = s; r->end = k + o; }
+			}
+			r->hit = true;
+			r->n = 0;
+			r->sum = r->amp = 0;
+			r->weak = 0;
+			memset(r->bits, 0, sizeof(r->bits));
+			memset(r->unsure, 0, sizeof(r->unsure));
+			for (uint32_t i = r->sync_bits; i--;) man_take(d, r, r->end - 16 * i);
+			break;
+		}
+		if (!r->hit) { r->run += 16; r->at += 16; }
+	}
+}

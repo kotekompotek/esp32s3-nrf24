@@ -63,6 +63,7 @@ int nrf_radio_spectrum(float db[126], int passes);   /* 1 MHz steps from 2400 MH
 int nrf_radio_rpd(uint8_t busy[126], uint16_t *rms_out, int floor_lsb);
 int nrf_radio_level(float *rms, int *peak);
 /* While listening with the squelch off: nrf_demod_burst() on what is being received. thr as nrf_radio_peak(). */
+bool nrf_radio_man(struct nrf_man *r, uint16_t thr);   /* Manchester frames; listen at NRF_2MBPS, squelch off, thr in ADC LSB */
 bool nrf_radio_burst(struct nrf_burst *b, uint16_t thr);
 void nrf_radio_squelch(bool on);        /* off: every sample goes to the demodulator, for tests */
 void nrf_radio_stats(struct nrf_stats *s, bool clear);

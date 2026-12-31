@@ -150,6 +150,26 @@ struct nrf_burst {
 };
 bool nrf_demod_burst(const struct nrf_demod *d, struct nrf_burst *b, uint16_t thr);
 
+/* Manchester-coded FSK with a known start, as toy remotes use: a bit is 16 samples at 4 MS/s (250 kbit/s), 1 = high then low. To be used
+ * with cfg.rate = NRF_2MBPS, whose soft bits follow the frequency closely. Zeroed but for sync and sync_bits before the first call; to be called
+ * more often than every half ring. True: one more frame. */
+#define NRF_MAN_BITS 160u
+struct nrf_man {
+	uint32_t sync;               /* the first bits of the frame, the last one in bit 0 */
+	uint8_t sync_bits;           /* 8..32 */
+	uint32_t at, reg[16], end;   /* the search; the last sample of the start */
+	int64_t d;
+	uint32_t run;
+	bool hit;
+	uint32_t amp, sum;           /* the frame so far, read as it comes: the ring is short */
+	uint16_t level;              /* mean, in units of peak */
+	uint8_t quality;             /* percent: about 100 for a clean signal, 25 for noise */
+	uint8_t weak;                /* bits hard to tell, each judged by itself: the level may change within a frame */
+	uint16_t n;                  /* bits, the start among them */
+	uint8_t bits[NRF_MAN_BITS / 8], unsure[NRF_MAN_BITS / 8];   /* MSB first */
+};
+bool nrf_demod_man(const struct nrf_demod *d, struct nrf_man *r, uint16_t thr);
+
 uint16_t nrf_crc_bits(const uint8_t *bits, size_t n, uint8_t bytes);
 
 #ifdef __cplusplus

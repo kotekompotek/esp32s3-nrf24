@@ -63,14 +63,17 @@ it on your own devices. Flash `pio run -e console -t upload` and open the monito
    `xn297 all 2`. It looks for the start all XN297 frames share and prints only what
    passes the CRC. About 1 false start in 600 passes by chance.
 
+4. Manchester-coded FSK (some toy remotes): `man CH SYNC` locks to a frame that begins
+   with the hex sync word `SYNC` at 250 kbit/s and prints its bits as they arrive,
+   flagging the ones it is unsure of. Find the channel and the first bytes from a
+   `burst` capture first.
+
+See [interop_findings.md](interop_findings.md) for two worked examples decoded this way
+-- a BLE mouse and a toy quadcopter remote -- and what they do and do not prove.
+
 `sniff`/`hunt` do not find ordinary nRF24 devices, not even with a known address: they
 want two preamble bytes and a 2-byte address, a real chip sends one and 3-5. "No packets"
 from them says nothing about the device.
-
-First real device received this way: a no-name dual-mode mouse on its USB dongle. It is
-neither nRF24 nor XN297 but the Bluetooth LE link layer at 1 Mbit/s, hopping over the
-even channels 4..78, with 4-byte reports (buttons, dx, dy, wheel). nRF24 framing against
-a real nRF24 device is still untested.
 
 This never transmits, so it cannot test our transmitter against real hardware -- that
 still needs a real nRF24 we drive, or a second ESP32-S3.

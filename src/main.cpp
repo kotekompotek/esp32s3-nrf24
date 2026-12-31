@@ -18,6 +18,8 @@ static void help()
 		"tx TEXT [xN] | rx [seconds]\n"
 		"sniff CH [rate] [SYNC4hex] | hunt [rate] [SYNC4hex]   senders in the 2-byte address mode only; for unknown devices: burst\n"
 		"xn297 CH|all [rate] [ms per channel]   frames of XN297 devices, checked by their CRC | squelch 0|1\n"
+		"man CH [SYNChex] [ms] [level]   Manchester FSK frames at 250 kbit/s that begin with SYNC (toy remotes; default 304e)\n"
+		"quad [CH] [ms] [level]   the author's toy quadcopter remote: its sticks, whenever they change\n"
 		"burst CH|all [rate] [ms per channel] [level]   raw bits of every steady transmission, for tools/bursts.py\n"
 		"tone CH [ms] (bounded in-band carrier for power/frequency measurement & xtal calibration, ch 1..82, <=5000 ms)\n"
 		"ble rx [s] [37|38|39] | ble tx [s] [deviation Hz] [step]   BLE adverts through the nRF24 receiver and modulator\n"
@@ -395,6 +397,97 @@ static void xn297(int ch, int rate, uint32_t ms)
 	Serial.printf("xn297 done: %lu starts, %lu with a good CRC (1 start in 600 passes by chance: look for repeats)\n", (unsigned long)starts, (unsigned long)good);
 }
 
+/* The remote's frame, sent on ch 43, 54, 65, 75 in turn: 30 4e, then seven bytes whose XOR is bb: check, height stick (00 down, 3e middle,
+ * ff up), three more axes (01 middle), two bytes of flags. The bytes come twice; the first readable copy counts. */
+static bool quad_copy(const nrf_man &r, uint8_t v[7])
+{
+	uint32_t w = 0;
+	for (int i = 0; i + 56 < r.n; i++) {
+		w = w << 1 | (r.bits[i / 8] >> (7 - i % 8) & 1);
+		if (i < 15 || (w & 0xffff) != 0x304e) continue;
+		uint8_t x = 0, unsure = 0;
+		for (int k = 0; k < 7; k++) {
+			v[k] = 0;
+			for (int j = 0; j < 8; j++) {
+				const int b = i + 1 + 8 * k + j;
+				v[k] = (uint8_t)(v[k] << 1 | (r.bits[b / 8] >> (7 - b % 8) & 1));
+				unsure |= r.unsure[b / 8] >> (7 - b % 8) & 1;
+			}
+			x ^= v[k];
+		}
+		if (x == 0xbb && !unsure) return true;
+	}
+	return false;
+}
+
+static void quad(int ch, uint32_t ms, int thr)
+{
+	nrf_cfg c = {};
+	c.rate = NRF_2MBPS; c.aw = 5; c.crc = 2; c.pipes = 1; memset(c.addr[0], 0xe7, 5);
+	nrf_radio_stop();
+	nrf_radio_on_receive(nullptr, nullptr, nullptr);
+	nrf_radio_squelch(false);
+	if (nrf_radio_channel(ch) || nrf_radio_listen(&c)) Serial.println("quad: radio busy");
+	else {
+		Serial.printf("quad ch %d, %lu ms\n", ch, (unsigned long)ms);
+		nrf_man r = {};
+		r.sync = 0x304e; r.sync_bits = 16;
+		uint32_t hits = 0, good = 0;
+		uint8_t v[7], last[7] = {};
+		const uint32_t t0 = millis();
+		while (millis() - t0 < ms) {
+			if (!nrf_radio_man(&r, (uint16_t)thr)) { delayMicroseconds(20); if (key()) break; continue; }
+			hits++;
+			if (!quad_copy(r, v)) continue;
+			good++;
+			if (good > 1 && !memcmp(v, last, 7)) continue;
+			memcpy(last, v, 7);
+			Serial.printf("Q %lu level %u  height %3u  axes %4d %4d %4d  flags %02x %02x\n", (unsigned long)(millis() - t0), r.level / 4,
+				v[1], (int8_t)v[2], (int8_t)v[3], (int8_t)v[4], v[5], v[6]);
+		}
+		Serial.printf("quad done: %lu starts, %lu with a good check\n", (unsigned long)hits, (unsigned long)good);
+	}
+	nrf_radio_stop();
+	nrf_radio_squelch(true);
+	VirtualNRF24.restore();
+}
+
+/* Manchester frames that begin with sync, as they come: M ms level quality% unsure-bits bits hex mask (the unsure bits). */
+static void man(int ch, uint32_t sync, int sync_bits, uint32_t ms, int thr)
+{
+	nrf_cfg c = {};
+	c.rate = NRF_2MBPS; c.aw = 5; c.crc = 2; c.pipes = 1; memset(c.addr[0], 0xe7, 5);
+	nrf_radio_stop();
+	nrf_radio_on_receive(nullptr, nullptr, nullptr);
+	nrf_radio_squelch(false);
+	if (nrf_radio_channel(ch) || nrf_radio_listen(&c)) Serial.println("man: radio busy");
+	else {
+		Serial.printf("man ch %d, start %0*lx, %lu ms, louder than %d\n", ch, sync_bits / 4, (unsigned long)sync, (unsigned long)ms, thr);
+		nrf_man r = {};
+		r.sync = sync; r.sync_bits = (uint8_t)sync_bits;
+		uint32_t hits = 0, good = 0;
+		const uint32_t t0 = millis();
+		while (millis() - t0 < ms) {
+			if (!nrf_radio_man(&r, (uint16_t)thr)) { delayMicroseconds(20); if (key()) break; continue; }
+			hits++;
+			if (r.quality < 50 || r.n < sync_bits + 16) continue;
+			good++;
+			char s[NRF_MAN_BITS / 4 + 1], x[NRF_MAN_BITS / 4 + 1]; int k = 0;
+			for (int i = 0; i + 4 <= r.n; i += 4) {
+				const int sh = i % 8 ? 0 : 4;
+				x[k] = "0123456789abcdef"[r.unsure[i / 8] >> sh & 15];
+				s[k++] = "0123456789abcdef"[r.bits[i / 8] >> sh & 15];
+			}
+			s[k] = x[k] = 0;
+			Serial.printf("M %lu %u %u %u %u %s %s\n", (unsigned long)(millis() - t0), r.level / 4, r.quality, r.weak, r.n, s, x);
+		}
+		Serial.printf("man done: %lu starts, %lu clean\n", (unsigned long)hits, (unsigned long)good);
+	}
+	nrf_radio_stop();
+	nrf_radio_squelch(true);
+	VirtualNRF24.restore();
+}
+
 /* Every steady transmission louder than thr as raw bits, whatever its framing; tools/bursts.py reads them. ch < 0: all channels. */
 static void burst(int ch, int rate, uint32_t ms, int thr)
 {
@@ -485,6 +578,8 @@ static void run(String l)
 	else if (a == "tone") { int ch = r.length() ? (int)r.toInt() : 40, ms = 2000; sscanf(r.c_str(), "%*d %d", &ms); int rc = nrf_radio_test_tone((uint8_t)ch, (uint32_t)ms); Serial.printf("tone ch %d (%.3f GHz) %d ms -> %s (measure with an external SDR/counter)\n", ch, 2.400 + ch * 0.001, ms, rc == 0 ? "ok" : rc == -EPERM ? "out of band (use ch 1..82)" : "radio busy/error"); }
 	else if (a == "sniff") { int ch = 76, rt = 1; char sh[8] = "55aa"; sscanf(r.c_str(), "%d %d %7s", &ch, &rt, sh); unsigned s0 = 0x55, s1 = 0xaa; sscanf(sh, "%2x%2x", &s0, &s1); const uint8_t sy[2] = {(uint8_t)s0, (uint8_t)s1}; sniff((uint8_t)ch, rt, sy, 15000); }
 	else if (a == "hunt") { int rt = v ? v : 1; char sh[8] = "55aa"; sscanf(r.c_str(), "%*d %7s", sh); if (r.indexOf(' ') < 0 && r.length() && !r.toInt()) r.toCharArray(sh, 8); unsigned s0 = 0x55, s1 = 0xaa; sscanf(sh, "%2x%2x", &s0, &s1); const uint8_t sy[2] = {(uint8_t)s0, (uint8_t)s1}; hunt(rt, sy); }
+	else if (a == "man") { int ch = 54, ms = 5000, th = 40; char sh[9] = "304e"; sscanf(r.c_str(), "%d %8s %d %d", &ch, sh, &ms, &th); const int sb = 4 * (int)strlen(sh); if (ch < 0 || ch > 83 || sb < 8) Serial.println("man CH [SYNC: 2..8 hex digits] [ms] [level]"); else man(ch, strtoul(sh, nullptr, 16), sb, ms, th); }
+	else if (a == "quad") { int ch = 54, ms = 10000, th = 40; sscanf(r.c_str(), "%d %d %d", &ch, &ms, &th); if (ch < 0 || ch > 83) Serial.println("quad [CH] [ms] [level]"); else quad(ch, ms, th); }
 	else if (a == "burst") { int ch = -1, rt = 1, ms = 0, th = 40; if (r.length() && !r.startsWith("all")) ch = (int)r.toInt(); sscanf(r.c_str(), "%*s %d %d %d", &rt, &ms, &th); burst(ch > 125 ? 125 : ch, rt, ms > 0 ? ms : ch < 0 ? 150 : 5000, th); }
 	else if (a == "squelch") { nrf_radio_squelch(v != 0); Serial.printf("squelch %s\n", v ? "on" : "off: noise goes to the demodulator too"); }
 	else if (a == "xn297") { int ch = -1, rt = 1, ms = 0; if (!r.startsWith("all")) ch = r.length() ? (int)r.toInt() : -1; sscanf(r.c_str(), "%*s %d %d", &rt, &ms); xn297(ch > 83 ? 83 : ch, rt, ms > 0 ? ms : ch < 0 ? 300 : 15000); }
