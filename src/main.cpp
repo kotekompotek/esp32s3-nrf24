@@ -17,6 +17,7 @@ static void help()
 		"ch N | rate 1|2|250 | pa 0..3 | addr E7E7E7E7E7 (as on the air) | ack 0|1 | dpl 0|1 | size N | retries D N\n"
 		"tx TEXT [xN] | rx [seconds]\n"
 		"sniff CH [rate] [SYNC4hex] | hunt [rate] [SYNC4hex]   senders in the 2-byte address mode only; for unknown devices: burst\n"
+		"band [s]   live: how much of the time each MHz is busy, and the quietest channels for nRF24 and Wi-Fi | band S raw: as a table\n"
 		"xn297 CH|all [rate] [ms per channel]   frames of XN297 devices, checked by their CRC | squelch 0|1\n"
 		"man CH [SYNChex] [ms] [level]   Manchester FSK frames at 250 kbit/s that begin with SYNC (toy remotes; default 304e)\n"
 		"quad [CH] [ms] [level]   the author's toy quadcopter remote: its sticks, whenever they change\n"
@@ -291,6 +292,46 @@ static void spectrum(int passes)
 	if (rc) { Serial.printf("spectrum: %d\n", rc); return; }
 	for (int i = 0; i < 126; i++) Serial.printf("%s%d:%.0f", i % 14 ? " " : "\n", i, db[i]);
 	Serial.print("\n(channel:dB below full scale)\n");
+}
+
+/* The band as it is used: the share of time each MHz is busy, live, then the sum and the quietest channels. */
+static void band(int seconds, bool raw)
+{
+	static nrf_band now, sum;
+	static float smooth[84];
+	memset(&now, 0, sizeof(now)); memset(&sum, 0, sizeof(sum)); memset(smooth, 0, sizeof(smooth));
+	const uint32_t t0 = millis();
+	bool drawn = false;
+	while (millis() - t0 < (uint32_t)seconds * 1000 && !key()) {
+		const int rc = nrf_radio_band(&now, 250, raw);
+		if (rc) { Serial.printf("band: %d\n", rc); return; }
+		nrf_band_merge(&sum, &now);
+		if (!raw) {
+			for (int i = 0; i < 84; i++) { const float v = nrf_band_share(&now, i, i); smooth[i] += (v > smooth[i] ? 0.6f : 0.25f) * (v - smooth[i]); }
+			static const float step[] = {0.50f, 0.30f, 0.18f, 0.10f, 0.06f, 0.03f, 0.01f};
+			if (drawn) Serial.print("\x1b[10A");
+			drawn = true;
+			for (float s : step) {
+				char l[85];
+				for (int i = 0; i < 84; i++) l[i] = smooth[i] >= s ? '#' : ' ';
+				l[84] = 0;
+				Serial.printf("%3.0f%% |%s|\n", s * 100, l);
+			}
+			Serial.print("2400  0---------10--------20--------30--------40--------50--------60--------70--------80---\n"
+				"Wi-Fi             1    2    3    4    5    6    7    8    9    10   11   12   13\n");
+			Serial.printf("quietest so far: ch %d   (any key: stop)      \n", nrf_band_quiet(&sum, 1, nullptr, 0, 0));
+		}
+		nrf_band_clear(&now);
+	}
+	if (raw) for (int i = 0; i < 112; i++) Serial.printf("V %d %.4f %.0f %lu\n", i, nrf_band_share(&sum, i, i), sum.top[i], (unsigned long)sum.seen[i]);
+	int q[3];
+	for (int i = 0; i < 3; i++) q[i] = nrf_band_quiet(&sum, 1, q, i, 8);
+	Serial.printf("quietest nRF24 channels:");
+	for (int c : q) if (c >= 0) Serial.printf("  %d (%d MHz, busy %.1f%%)", c, 2400 + c, 100 * nrf_band_share(&sum, c - 1, c + 1));
+	Serial.printf("\nWi-Fi channels, busy:");
+	int best = 1;
+	for (int c : {1, 6, 11}) { Serial.printf("  %d: %.1f%%", c, 100 * nrf_band_wifi(&sum, c)); if (nrf_band_wifi(&sum, c) < nrf_band_wifi(&sum, best)) best = c; }
+	Serial.printf("  -> %d\nnoise %.0f dB below full scale, %lu looks, %.1f%% overloaded; band done\n", best, sum.floor, (unsigned long)sum.looks, sum.looks ? 100.0 * sum.clipped / sum.looks : 0.0);
 }
 
 /* A live occupancy band like Bruce's NRF Spectrum (nrf_spectrum): all 126 channels, the busiest highlighted, for `seconds`. Receive only. */
@@ -573,6 +614,7 @@ static void run(String l)
 	else if (a == "pie") pie();
 	else if (a == "scan") scan();
 	else if (a == "level") { nrf_radio_channel(radio.getChannel()); float f; int p; const int rc = nrf_radio_level(&f, &p); Serial.printf("level: rc %d rms %.1f peak %d of 512\n", rc, f, p); }
+	else if (a == "band") band(v ? v : 20, r.endsWith("raw"));
 	else if (a == "spectrum") spectrum(v ? v : 20);
 	else if (a == "occupancy") occupancy(v ? v : 5);
 	else if (a == "tone") { int ch = r.length() ? (int)r.toInt() : 40, ms = 2000; sscanf(r.c_str(), "%*d %d", &ms); int rc = nrf_radio_test_tone((uint8_t)ch, (uint32_t)ms); Serial.printf("tone ch %d (%.3f GHz) %d ms -> %s (measure with an external SDR/counter)\n", ch, 2.400 + ch * 0.001, ms, rc == 0 ? "ok" : rc == -EPERM ? "out of band (use ch 1..82)" : "radio busy/error"); }

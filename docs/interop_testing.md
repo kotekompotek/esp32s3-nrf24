@@ -48,6 +48,8 @@ it on your own devices. Flash `pio run -e console -t upload` and open the monito
      remote so it binds and sends without pause.
    - `occupancy 20` -- the bar that rises only while the device transmits is it. A
      quad remote is continuous and easy; a mouse is bursty, so keep moving it.
+   - `band 20` shows the share of time each MHz is busy, which is steadier than
+     `occupancy` when a router is near.
    - Wi-Fi and Bluetooth move the bars too. Alternate still and moving scans several
      times; a difference seen once proves nothing.
 

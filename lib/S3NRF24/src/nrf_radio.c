@@ -681,6 +681,8 @@ int nrf_radio_exchange(uint32_t dev_hz, const uint8_t *bits, size_t n, const str
 }
 
 static inline int raw_i(uint32_t w) { return (int32_t)(w << 12) >> 22; }
+#define BAND_SETTLE_US 100
+#define BAND_GAIN 42        /* below NRF_RX_GAIN: a router in the same room overloads the receiver at 50 */
 static inline int raw_q(uint32_t w) { return (int32_t)(w << 22) >> 22; }
 
 int nrf_radio_level(float *rms, int *peak)
@@ -777,6 +779,40 @@ int nrf_radio_rpd(uint8_t busy[126], uint16_t *rms_out, int floor_lsb)
 		if (rms_out) rms_out[ch] = rms[ch];
 	}
 	return 0;
+}
+
+int nrf_radio_band(struct nrf_band *b, uint32_t ms, bool wide)
+{
+	enum { SKIP = 64, WORDS = SKIP + 8 * NRF_BAND_FFT };
+	const int width = wide ? 112 : 84;
+	const int64_t t0 = esp_timer_get_time();
+	int64_t last = t0;
+	int rc = 0;
+
+	nrf_radio_stop();
+	for (uint32_t round = 0; !rc; round++) {
+		const uint32_t *raw;
+		if (b->floor == 0 && round == 60) nrf_band_set_floor(b);
+		if (b->floor != 0 && esp_timer_get_time() - t0 >= (int64_t)ms * 1000) break;
+		rc = acquire(SEND_WAIT_MS);
+		if (rc) break;
+		s3r_set_rx_filter(0);              /* the widest */
+		s3r_set_rx_gain(BAND_GAIN);
+		/* the LOs in two places by turns, so that an image does not always fall on the same channels */
+		for (int centre = round & 1 ? NRF_BAND_HALF - 9 : NRF_BAND_HALF; centre - NRF_BAND_HALF < width && !rc; centre += 2 * NRF_BAND_HALF) {
+			rc = s3r_tune(2400u + (uint32_t)centre);
+			if (!rc) rc = s3r_rx_mode();
+			esp_rom_delay_us(BAND_SETTLE_US);
+			if (!rc) rc = s3r_capture(80, WORDS, &raw);
+			if (!rc) nrf_band_add(b, centre, raw + SKIP, WORDS - SKIP);
+		}
+		s3r_set_rx_filter(FILTER);
+		s3r_set_rx_gain(rx_gain);
+		set_gain = rx_gain;
+		nrf_share_give();
+		if (esp_timer_get_time() - last > 20000) { vTaskDelay(1); last = esp_timer_get_time(); }
+	}
+	return rc;
 }
 
 int nrf_radio_spectrum(float db[126], int passes)
