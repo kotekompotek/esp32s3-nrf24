@@ -61,6 +61,37 @@ Scope: this is reception only. Injecting crafted HID reports into the dongle
 (MouseJack-style) is a different, offensive thing and is deliberately **not** done or
 provided.
 
+### Security finding: the dongle accepts unauthenticated HID (MouseJack class)
+
+This is the defensive conclusion of the passive analysis above. It is stated so the
+weakness is on record and can be mitigated; no working injector, address, key or
+step-by-step recipe is given, and none is in this repository.
+
+- **Finding.** The mouse↔dongle link carries bare HID input reports with **no
+  encryption and no authentication** (confirmed by passive capture: the access
+  address, CRC-init and 4-byte report layout were all recovered from the air alone).
+  A receiver therefore cannot tell a genuine report from a forged one.
+- **Class.** This is the well-known MouseJack family (Bastille, 2016), which affected
+  many cheap 2.4 GHz mouse/keyboard dongles. This particular no-name dongle is in the
+  same class.
+- **Impact.** In principle a nearby transmitter could impersonate the mouse and, on a
+  keyboard dongle of the same design, inject keystrokes — i.e. remote input into the
+  host. The exposure is proximity-bounded (2.4 GHz, a few metres) and needs a radio
+  that can emulate the link.
+- **Why a serial/address filter does not contain it.** Restricting an injector "to
+  one's own dongle" by a serial or address constant is cosmetic: the constant is a
+  one-line edit and the injection engine itself works against any dongle of the class.
+  The capability, not the chosen target, is what matters, so this project does not
+  ship that engine.
+- **Mitigations.**
+  - Use the mouse in its **Bluetooth mode** (bonded, encrypted) rather than through
+    the 2.4 GHz dongle where a choice exists.
+  - Prefer input devices whose dongles use an **authenticated, encrypted** link
+    (Enhanced ShockBurst + AES, or a vendor's signed/paired protocol), or Bluetooth
+    with bonding.
+  - Treat an unauthenticated 2.4 GHz dongle as carrying its input in the clear: do not
+    rely on it where nearby RF injection is part of the threat model.
+
 ## Device 2 — a toy quadcopter remote
 
 A no-name toy quadcopter's remote. Tested with the remote alone (quad powered off) so
